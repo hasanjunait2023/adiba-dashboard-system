@@ -65,6 +65,47 @@ class TestFetchListGuard(unittest.TestCase):
             app.fetch_list("audit_log; DROP TABLE mentors", 5)
 
 
+class TestListFilterGuard(unittest.TestCase):
+    """febe1505: /mentors|/engines|/jobs-এ tenant/status silent
+    ignore নয় (cross-tasks pattern)।"""
+
+    AGENT = {"kind": "agent", "tenant": "adiba", "agent": "x"}
+    OWNER = {"kind": "owner", "tenant": "adiba", "agent": "alex"}
+
+    def _err(self, principal, query):
+        from urllib.parse import parse_qs
+        return app.list_filter_error(principal, parse_qs(query))
+
+    def test_status_and_tenant_400_not_silent(self):
+        for q in ("status=running", "tenant=adiba",
+                  "from_tenant=adiba", "to_tenant=adiba",
+                  "status=running&limit=5"):
+            err = self._err(self.AGENT, q)
+            self.assertEqual(err[0], 400, q)
+        self.assertEqual(self._err(self.OWNER, "tenant=sara")[0], 400)
+        self.assertEqual(self._err(self.OWNER, "status=x")[0], 400)
+
+    def test_other_tenant_403_priority(self):
+        for q in ("tenant=sara", "tenant=sara&status=x",
+                  "status=x&tenant=sara",
+                  "tenant=adiba&tenant=sara"):
+            err = self._err(self.AGENT, q)
+            self.assertEqual(err[0], 403, q)
+            self.assertEqual(err[1]["error"], "scope_denied")
+
+    def test_empty_and_supported_params_pass(self):
+        for q in ("", "limit=5", "limit=5&offset=2",
+                  "tenant=", "status=", "tenant=&status="):
+            self.assertIsNone(self._err(self.AGENT, q), q)
+            self.assertIsNone(self._err(self.OWNER, q), q)
+
+    def test_duplicate_empty_plus_value_400(self):
+        self.assertEqual(
+            self._err(self.AGENT, "status=&status=x")[0], 400)
+        self.assertEqual(
+            self._err(self.AGENT, "tenant=&tenant=adiba")[0], 400)
+
+
 class TestHttpBehaviour(unittest.TestCase):
     """আসল HTTP server (ephemeral port) — DB না থাকলেও আচরণ যাচাই।"""
 

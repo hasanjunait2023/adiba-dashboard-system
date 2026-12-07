@@ -228,6 +228,50 @@ class TestCrossTenantFilterGuard(unittest.TestCase):
                       "tenant=hermes", "to_tenant="):
             self.assertIsNone(self.guard(self.agent, query), query)
 
+    def test_agent_filter_400_not_silent(self):
+        # checker শর্ত ৩ residual (febe1405): from_agent/to_agent
+        # fetch-এ সমর্থিত নয় — silently ignored নয়, 400
+        for query in ("from_agent=x", "to_agent=y",
+                      "from_agent=x&to_agent=y",
+                      "to_agent=y&status=pending"):
+            status, payload = self.guard(self.agent, query)
+            self.assertEqual(status, 400, query)
+            self.assertIn("সমর্থিত নয়", payload["error"])
+            self.assertIn("?tenant=", payload["error"])
+
+    def test_agent_filter_duplicate_and_empty(self):
+        # duplicate: যেকোনো non-empty মান থাকলেই 400 (tenant
+        # guard-এর মতোই সব মান scan); শুধু খালি মান উপস্থিত নয়
+        for query in ("to_agent=&to_agent=y",
+                      "to_agent=y&to_agent=",
+                      "from_agent=x&from_agent=x"):
+            status, _ = self.guard(self.agent, query)
+            self.assertEqual(status, 400, query)
+        for query in ("from_agent=", "to_agent=",
+                      "from_agent=&to_agent="):
+            self.assertIsNone(self.guard(self.agent, query), query)
+
+    def test_agent_filter_mixed_other_tenant_403_priority(self):
+        # other-tenant মান থাকলে agent param থাকলেও 403 আগে
+        # (cross_filter_denied log পথ অক্ষত)
+        for query in ("to_agent=y&to_tenant=sara",
+                      "from_tenant=sara&from_agent=x",
+                      "to_tenant=hermes&to_tenant=sara&to_agent=y"):
+            status, payload = self.guard(self.agent, query)
+            self.assertEqual(status, 403, query)
+            self.assertEqual(payload["error"], "scope_denied")
+        # own tenant + agent param → 400 (403 নয়)
+        status, _ = self.guard(
+            self.agent, "to_tenant=hermes&to_agent=y")
+        self.assertEqual(status, 400)
+
+    def test_owner_agent_filter_400(self):
+        for query in ("from_agent=x", "to_agent=y",
+                      "to_tenant=sara&to_agent=y"):
+            status, payload = self.guard(self.owner, query)
+            self.assertEqual(status, 400, query)
+            self.assertIn("সমর্থিত নয়", payload["error"])
+
     def test_handler_wired_before_fetch(self):
         src = read("api/app.py")
         handler = src.split('if path == "/api/v1/cross-tasks":')[1]
@@ -238,6 +282,94 @@ class TestCrossTenantFilterGuard(unittest.TestCase):
         self.assertLess(handler.index("cross_filter_denied"),
                         handler.index("fetch_cross_tasks("))
 
+
+
+class TestOwnerParamGuard(unittest.TestCase):
+    """Hermes finding 462c3104 (2026-12-07): owner=other
+    /cross-tasks-এ unenforced (200, নিজের list — leak নয়)।
+    এখন cross/board/brain-এ একই নিয়ম: অন্য tenant 403
+    scope_denied, নিজের/owner 400, param ছাড়া অক্ষত।"""
+
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(ROOT / "api"))
+        spec = importlib.util.spec_from_file_location(
+            "backend_app_owner_param", ROOT / "api" / "app.py")
+        cls.app = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(cls.app)
+        cls.agent = {"kind": "agent", "tenant": "hermes",
+                     "agent": "hermes"}
+        cls.owner = {"kind": "owner", "tenant": "adiba",
+                     "agent": "alex"}
+
+    def cross(self, principal, query):
+        return self.app.cross_tenant_filter_error(
+            principal, parse_qs(query))
+
+    def board_brain(self, principal, query):
+        return self.app.owner_param_error(
+            principal, parse_qs(query))
+
+    def test_cross_owner_other_403(self):
+        for query in ("owner=sara", "owner=sara&status=pending",
+                      "owner=hermes&owner=sara",
+                      "owner=sara&owner=hermes",
+                      "to_tenant=hermes&owner=sara"):
+            status, payload = self.cross(self.agent, query)
+            self.assertEqual(status, 403, query)
+            self.assertEqual(payload["error"], "scope_denied")
+
+    def test_cross_owner_own_and_owner_400(self):
+        for principal, query in ((self.agent, "owner=hermes"),
+                                 (self.owner, "owner=sara"),
+                                 (self.owner, "owner=adiba")):
+            status, payload = self.cross(principal, query)
+            self.assertEqual(status, 400, query)
+            self.assertIn("সমর্থিত নয়", payload["error"])
+
+    def test_board_brain_owner_other_403(self):
+        for query in ("owner=sara", "owner=hermes&owner=sara",
+                      "tenant=hermes&owner=sara"):
+            status, payload = self.board_brain(self.agent, query)
+            self.assertEqual(status, 403, query)
+            self.assertEqual(payload["error"], "scope_denied")
+
+    def test_board_brain_owner_own_and_owner_400(self):
+        for principal, query in ((self.agent, "owner=hermes"),
+                                 (self.owner, "owner=sara")):
+            status, payload = self.board_brain(principal, query)
+            self.assertEqual(status, 400, query)
+            self.assertIn("?tenant=", payload["error"])
+
+    def test_no_owner_param_untouched(self):
+        for query in ("", "status=pending", "tenant=hermes",
+                      "owner=", "limit=50"):
+            self.assertIsNone(self.cross(self.agent, query), query)
+            self.assertIsNone(
+                self.board_brain(self.agent, query), query)
+
+    def test_list_owner_other_403(self):
+        for query in ("owner=sara", "owner=hermes&owner=sara"):
+            status, payload = self.app.list_filter_error(
+                self.agent, parse_qs(query))
+            self.assertEqual(status, 403, query)
+            self.assertEqual(payload["error"], "scope_denied")
+
+    def test_handlers_wired(self):
+        src = read("api/app.py")
+        for path, fetch in (
+                ('"/api/v1/board":', "fetch_board("),
+                ('"/api/v1/board/events":', "_serve_sse("),
+                ('"/api/v1/brain":', "build_graph("),
+                ('"/api/v1/brain/brief":', "build_graph("),
+                ('"/api/v1/agent-cards":', "_run_queries(")):
+            handler = src[src.rindex("if path == " + path):]
+            self.assertLess(
+                handler.index("_reject_owner_param("),
+                handler.index(fetch), path)
+        # 403-এ owner_param_denied log method-এই
+        method = src.split("def _reject_owner_param")[1]
+        self.assertIn("owner_param_denied", method[:800])
 
 if __name__ == "__main__":
     unittest.main()

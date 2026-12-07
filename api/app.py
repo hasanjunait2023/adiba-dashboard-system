@@ -5830,20 +5830,86 @@ def cross_tenant_filter_error(principal, qs):
     scan হয়: mixed own+other হলেও অন্য tenant-এর মান থাকলেই
     403 অগ্রাধিকার পায় (checker শর্ত 2026-12-07 — আগে প্রথম মান
     own হলে 400 এসে cross_filter_denied log হতো না)। খালি মান
-    উপস্থিত ধরা হয় না। ফেরত (status, payload) অথবা None।"""
+    উপস্থিত ধরা হয় না। from_agent/to_agent-ও সমর্থিত নয়
+    (fetch_cross_tasks-এ agent filter নেই — checker শর্ত ৩
+    residual, febe1405): non-empty মান থাকলে 400, তবে অন্য
+    tenant-এর মান থাকলে 403-ই আগে। owner= param-ও একই scan-এ
+    (Hermes finding 462c3104, 2026-12-07: owner=other silently
+    ignored হয়ে নিজের list ফিরত — leak নয়, guard অসংগতি)।
+    ফেরত (status, payload) অথবা None।"""
     present = [(param, wanted)
-               for param in ("from_tenant", "to_tenant")
+               for param in ("from_tenant", "to_tenant", "owner")
                for wanted in (qs.get(param) or [])
                if wanted]
-    if not present:
-        return None
     if (principal["kind"] != "owner"
             and any(wanted != principal["tenant"]
                     for _, wanted in present)):
         return 403, {"error": "scope_denied",
                      "required_scope": "read:all"}
-    return 400, {"error": f"{present[0][0]} filter সমর্থিত নয়; "
-                          "?tenant= view ব্যবহার করুন"}
+    if present:
+        return 400, {"error": f"{present[0][0]} filter সমর্থিত নয়; "
+                              "?tenant= view ব্যবহার করুন"}
+    agent_present = [param
+                     for param in ("from_agent", "to_agent")
+                     if any(qs.get(param) or [])]
+    if agent_present:
+        return 400, {"error": f"{agent_present[0]} filter সমর্থিত "
+                              "নয়; ?tenant= view ব্যবহার করুন"}
+    return None
+
+
+def list_filter_error(principal, qs):
+    """GET /mentors|/engines|/jobs-এ অসমর্থিত filter guard।
+
+    এই list endpoint শুধু limit/offset পড়ে (febe1505 audit
+    2026-12-07: ?tenant=/?status= silently ignored — status
+    column থাকায় caller ভাবত filter কাজ করছে, superset ফেরত
+    যেত; অন্য tenant চাইলেও নিজের data নীরবে)। cross-tasks
+    pattern: অন্য tenant-এর মান (duplicate-সহ scan) থাকলে
+    non-owner-এর 403 scope_denied আগে, নইলে non-empty
+    tenant/from_tenant/to_tenant/status → 400। খালি মান
+    উপস্থিত নয়। ফেরত (status, payload) অথবা None।"""
+    present = [(param, wanted)
+               for param in ("tenant", "from_tenant", "to_tenant",
+                             "owner")
+               for wanted in (qs.get(param) or [])
+               if wanted]
+    if (principal["kind"] != "owner"
+            and any(wanted != principal["tenant"]
+                    for _, wanted in present)):
+        return 403, {"error": "scope_denied",
+                     "required_scope": "read:all"}
+    if present:
+        return 400, {"error": f"{present[0][0]} filter সমর্থিত নয়; "
+                              "এই endpoint-এ শুধু limit/offset"}
+    if any(qs.get("status") or []):
+        return 400, {"error": "status filter সমর্থিত নয়; "
+                              "এই endpoint-এ শুধু limit/offset"}
+    return None
+
+
+def owner_param_error(principal, qs):
+    """board/brain-জাতীয় endpoint-এ owner= param guard।
+
+    owner= কোনো endpoint-এই সমর্থিত filter নয় (client কেউ
+    ব্যবহার করে না — grep 2026-12-07); আগে silently ignored হতো
+    (Hermes finding 462c3104: /cross-tasks-এ owner=other → 200
+    নিজের list, leak নয় কিন্তু guard অসংগতি; board/brain audit-এ
+    একই অবস্থা)। cross-tasks pattern: অন্য tenant-এর মান
+    (duplicate-সহ scan) থাকলে non-owner-এর 403 scope_denied
+    আগে, নইলে non-empty owner= → 400 (?tenant= view-ই পথ)।
+    খালি মান উপস্থিত নয়। ফেরত (status, payload) অথবা None।"""
+    present = [wanted for wanted in (qs.get("owner") or [])
+               if wanted]
+    if (principal["kind"] != "owner"
+            and any(wanted != principal["tenant"]
+                    for wanted in present)):
+        return 403, {"error": "scope_denied",
+                     "required_scope": "read:all"}
+    if present:
+        return 400, {"error": "owner filter সমর্থিত নয়; "
+                              "?tenant= view ব্যবহার করুন"}
+    return None
 
 
 def fetch_cross_tasks(principal, view, limit, status=None):
@@ -7004,6 +7070,20 @@ class Handler(BaseHTTPRequestHandler):
                 return None
         return raw
 
+    def _reject_owner_param(self, principal, parsed):
+        """owner= param guard (462c3104): reject হলে True
+        (error পাঠানো হয়ে গেছে), নইলে False। 403-এ log।"""
+        error = owner_param_error(principal, parse_qs(parsed.query))
+        if error is None:
+            return False
+        status_code, payload = error
+        if status_code == 403:
+            sys.stderr.write(
+                f"owner_param_denied tenant={principal['tenant']} "
+                f"agent={principal['agent']} path={parsed.path}\n")
+        self._send_json(status_code, payload)
+        return True
+
     def _origin_ok(self):
         """POST CSRF defense-in-depth (সিদ্ধান্ত docstring-এ)।"""
         if self.headers.get("Sec-Fetch-Site", "").strip() == "cross-site":
@@ -7436,6 +7516,8 @@ class Handler(BaseHTTPRequestHandler):
             view = self._tenant_view(principal, parsed.query)
             if view is None:
                 return
+            if self._reject_owner_param(principal, parsed):
+                return
             self._send_cached_json(
                 path, principal, view,
                 lambda: fetch_board(principal, view))
@@ -7447,6 +7529,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             view = self._tenant_view(principal, parsed.query)
             if view is None:
+                return
+            if self._reject_owner_param(principal, parsed):
                 return
             self._serve_sse(principal, view)
             return
@@ -7460,6 +7544,8 @@ class Handler(BaseHTTPRequestHandler):
             # token অন্য tenant/All চাইলে 403 (ধাপ ৪ নিয়ম)।
             view = self._tenant_view(principal, parsed.query)
             if view is None:
+                return
+            if self._reject_owner_param(principal, parsed):
                 return
             if principal["kind"] == "owner" and not (
                     parse_qs(parsed.query).get("tenant") or [None])[0]:
@@ -7481,6 +7567,8 @@ class Handler(BaseHTTPRequestHandler):
             view = self._tenant_view(principal, parsed.query)
             if view is None:
                 return
+            if self._reject_owner_param(principal, parsed):
+                return
             payload = _run_queries(
                 {"agent_cards": HUB_AGENT_CARDS_SQL}, principal, view)
             if payload is None:
@@ -7495,6 +7583,8 @@ class Handler(BaseHTTPRequestHandler):
                 return
             view = self._tenant_view(principal, parsed.query)
             if view is None:
+                return
+            if self._reject_owner_param(principal, parsed):
                 return
             brain_tenant, brain_owner = _brain_view_context(
                 principal, view)
@@ -7524,8 +7614,9 @@ class Handler(BaseHTTPRequestHandler):
             view = self._tenant_view(principal, parsed.query)
             if view is None:
                 return
-            # from_tenant/to_tenant silently ignore নয় (Hermes audit
-            # af837c92): অন্য tenant 403, নিজের/owner 400।
+            # from_tenant/to_tenant/from_agent/to_agent silently
+            # ignore নয় (Hermes audit af837c92): অন্য tenant 403,
+            # নিজের/owner/agent-filter 400।
             filter_error = cross_tenant_filter_error(
                 principal, parse_qs(parsed.query))
             if filter_error is not None:
@@ -7646,6 +7737,19 @@ class Handler(BaseHTTPRequestHandler):
         if table is not None:
             principal = self._require_scope("read:own")
             if principal is None:
+                return
+            # tenant/status filter silently ignore নয় (febe1505
+            # audit): অন্য tenant 403, নিজের/owner/status 400।
+            filter_error = list_filter_error(
+                principal, parse_qs(parsed.query))
+            if filter_error is not None:
+                status_code, payload = filter_error
+                if status_code == 403:
+                    sys.stderr.write(
+                        f"list_filter_denied "
+                        f"tenant={principal['tenant']} "
+                        f"agent={principal['agent']}\n")
+                self._send_json(status_code, payload)
                 return
             result = fetch_list(table, parse_limit(parsed.query),
                                 principal,

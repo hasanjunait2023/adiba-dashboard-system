@@ -4263,16 +4263,19 @@ function quickDispatchHtml(D,context){
     <h2>${icon("send")} Quick dispatch
       <span class="hint">write the work — Adiba routes it to the right team, receipt immediately</span></h2>
     <div class="qd-grid">
-      <input class="qd-input qd-title" data-qd-title="${ctx}" type="text"
+      <label class="sr-only" for="qd-title-${ctx}">Quick dispatch title</label>
+      <input class="qd-input qd-title" id="qd-title-${ctx}" data-qd-title="${ctx}" type="text"
         maxlength="200" placeholder="Work title — one clear line"
         value="${esc(automationState.draftTitle)}" ${locked?"disabled":""}
         aria-label="Quick dispatch title">
-      <select class="qd-input" data-qd-team="${ctx}" ${locked?"disabled":""}
+      <label class="sr-only" for="qd-team-${ctx}">Team (auto-route if not chosen)</label>
+      <select class="qd-input" id="qd-team-${ctx}" data-qd-team="${ctx}" ${locked?"disabled":""}
         aria-label="Team (auto-route if not chosen)">
         <option value="">Auto-route (Adiba decides)</option>
         ${teams.map(t=>`<option value="${esc(t.team_key)}"${automationState.draftTeam===t.team_key?" selected":""}>${esc(displayTeamName(t.name))}</option>`).join("")}
       </select>
-      <select class="qd-input" data-qd-priority="${ctx}" ${locked?"disabled":""}
+      <label class="sr-only" for="qd-priority-${ctx}">Priority</label>
+      <select class="qd-input" id="qd-priority-${ctx}" data-qd-priority="${ctx}" ${locked?"disabled":""}
         aria-label="Priority">
         ${["low","normal","high","urgent"].map(pr=>
           `<option value="${pr}"${automationState.draftPriority===pr?" selected":""}>${pr[0].toUpperCase()+pr.slice(1)}</option>`).join("")}
@@ -4282,7 +4285,8 @@ function quickDispatchHtml(D,context){
         title="${locked?"Owner session only":"Send this work to Adiba"}">
         ${icon("send")} ${automationState.busy?"Dispatching…":"Dispatch"}</button>
     </div>
-    <textarea class="qd-input qd-detail" data-qd-detail="${ctx}" rows="2"
+    <label class="sr-only" for="qd-detail-${ctx}">Quick dispatch detail</label>
+    <textarea class="qd-input qd-detail" id="qd-detail-${ctx}" data-qd-detail="${ctx}" rows="2"
       maxlength="2000" placeholder="Detail (optional) — context, evidence, deadline"
       ${locked?"disabled":""} aria-label="Quick dispatch detail">${esc(automationState.draftDetail)}</textarea>
     ${receipt?`<p class="qd-receipt" role="status">${icon("check")} <b>Receipt:</b>

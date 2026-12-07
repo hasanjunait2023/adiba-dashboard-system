@@ -6734,3 +6734,12 @@ main.page-home .needs-card .att-btn{min-height:32px;
    dev-panel scope-এ; token বদল নয়, devices pill rule
    (.pill.done.dev-status, উপরে) অটুট — pill panel-এ নেই। */
 .dev-panel .dev-status.done{color:var(--pill-device-fg)}
+/* FEBE1405 2026-12-07: dev-panel .dev-step.done label contrast.
+   --teal #22b8a6 mode-invariant; .dev-item-এর --surface-raised
+   light-এ প্রায় সাদা => step label 2.43-2.46:1 সব theme
+   (black-সহ, AA FAIL), emerald dark-ও 4.14:1। Mode-correct
+   teal pair --pill-device-fg (light #0b6659 / dark #6ee7d8,
+   black-dark #8fc9c0) শুধু dev-panel scope-এ; token বদল নয়,
+   bar i background (--teal, non-text) অটুট, 1305 dev-status
+   rule ও devices pill rule (উপরে) অটুট। */
+.dev-panel .dev-step.done{color:var(--pill-device-fg)}
