@@ -3157,6 +3157,24 @@ def _static_entry(fname):
                 return hit[1], hit[2], hit[3], hit[4]
         with open(path, "rb") as fh:
             body = fh.read()
+        # Phase 5 bundle: serve esbuild-minified variant only when
+        # static-manifest.json source hash matches current source —
+        # stale min can never ship; mismatch/missing -> source body.
+        if fname in ("dashboard.js", "dashboard.css"):
+            try:
+                with open(os.path.join(_HERE, "static-manifest.json"),
+                          encoding="utf-8") as fh:
+                    _man = json.load(fh).get(fname) or {}
+                if (_man.get("source_sha256")
+                        == hashlib.sha256(body).hexdigest()):
+                    with open(os.path.join(_HERE, _man["min_file"]),
+                              "rb") as fh:
+                        _min = fh.read()
+                    if (hashlib.sha256(_min).hexdigest()
+                            == _man.get("min_sha256")):
+                        body = _min
+            except (OSError, ValueError, KeyError):
+                pass
         etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
         # Parallel compress (superfast realtime 2026-12-06):
         # আগে gz9+br9 serial চলত — dashboard.js (747KB) cold
