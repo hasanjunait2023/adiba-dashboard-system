@@ -4640,8 +4640,8 @@ function statusFunnelHtml(D, k){
   k=k||kpis(D);
   const rows=[
     ["Queue · waiting/planning",k.waiting,""],
-    ["Awaiting approval",k.awaiting||0,""],
-    ["Ready backlog",k.ready,"",mentorReadyNote(k)],
+    ["Awaiting approval (excl. Ready + alarm)",k.awaiting||0,""],
+    ["Ready backlog (is_ready, all waiting statuses)",k.ready,"",mentorReadyNote(k)],
     ["Running",k.running,""],
     ["Verification",k.verify,"orange"],
     ["Done",k.done,"green"],
@@ -4656,7 +4656,8 @@ function statusFunnelHtml(D, k){
       analyticsBarRow(esc(label),num(v),max,
         esc(pctOf(v)+(sub?" \u00b7 "+sub:"")),cls)).join("")}
     <p class="small muted">Queue excludes Ready + alarm-class
-    (canonical headline definition, same as Home/Kanban).</p></div>`;
+    (canonical headline definition, same as Home/Kanban). Counts cover the
+    current tenant view only.</p></div>`;
 }
 function teamThroughputRows(D){
   const statRows=(D.team_work_stats||[]).filter(s=>
@@ -5468,9 +5469,9 @@ function pageHome(D){
     <div class="home-totals-cell"><span class="lbl">Total tasks${k.hasAggregate?"":' <span class="pill wait" title="Aggregate unavailable — counts from the latest 500 tasks per tenant only">partial</span>'}</span>
       <b>${k.total}</b><small>all statuses, one board</small></div>
     <div class="home-totals-cell"><span class="lbl">${icon("clock")} Queue</span>
-      <b>${k.waiting}</b><small>waiting/planning · awaiting approval ${k.awaiting||0}</small></div>
+      <b>${k.waiting}</b><small>waiting/planning · awaiting approval (excl. Ready + alarm) ${k.awaiting||0} · current tenant view only</small></div>
     <div class="home-totals-cell"><span class="lbl">${icon("check")} Ready backlog</span>
-      <b>${k.ready}</b><small>${mentorReadySpan(k)}</small></div>
+      <b>${k.ready}</b><small>is_ready, all waiting statuses · ${mentorReadySpan(k)}</small></div>
     <div class="home-totals-cell"><span class="lbl">${icon("ban")} Open blockers</span>
       <b style="color:${k.openBlockers?"var(--red)":"var(--green)"}">${k.openBlockers}</b>
       <small>blocked tasks ${k.blocked}</small>
