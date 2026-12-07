@@ -3953,7 +3953,7 @@ function notifBellHtml(D, badgeCount, open){
   return `<span class="notif-wrap">
     <button class="top-btn" data-notif-toggle="1"
       title="Notifications" aria-label="Notifications"
-      aria-haspopup="dialog" aria-expanded="${isOpen}">${icon("bell")}${badgeCount?`<span class="n-badge">${badgeCount>99?"99+":badgeCount}</span>`:""}</button>${panel}</span>`;
+      aria-haspopup="dialog" aria-expanded="${isOpen}">${icon("bell")}${badgeCount?`<span class="n-badge" title="${badgeCount}">${badgeCount>99?"99+":badgeCount}</span>`:""}</button>${panel}</span>`;
 }
 /* Decision slide corner (Alex 2026-12-05 ~16:09): যেসব decision
    Alex এখনো দেননি সেগুলো উপরে right corner-এ slide হতে থাকবে,
@@ -10480,6 +10480,14 @@ async function loadBrain(){
     const r=await fetch("/api/v1/brain?tenant="+encodeURIComponent(view));
     if(!r.ok) throw new Error("http "+r.status);
     const next=await r.json();
+    /* FE4: API shape ভাঙা হলেও page crash নয় — array field
+       normalize, বাকি guard নিচের function-গুলোতে। */
+    if(next&&typeof next==="object"){
+      if(!Array.isArray(next.nodes)) next.nodes=[];
+      if(!Array.isArray(next.edges)) next.edges=[];
+      if(!Array.isArray(next.sections)) next.sections=[];
+      if(!next.counts||typeof next.counts!=="object") next.counts={};
+    }
     if(view!==state.tenantView) return; /* মাঝপথে switch — পুরনো ফল ফেলো */
     const changed=!brainState.data||brainState.data.commit!==next.commit||
       brainState.viewKey!==view;
@@ -10496,8 +10504,8 @@ async function loadBrain(){
    refresh so the space does not jump when a note syncs in. */
 function brainLayout(){
   const D=brainState.data; if(!D) return;
-  const nodes=D.nodes, pos=brainState.pos;
-  const secs=D.sections.filter(s=>s!=="Unresolved");
+  const nodes=Array.isArray(D.nodes)?D.nodes:[], pos=brainState.pos;
+  const secs=(Array.isArray(D.sections)?D.sections:[]).filter(s=>s!=="Unresolved");
   const centre={};
   secs.forEach((s,i)=>{
     const a=(i/Math.max(1,secs.length))*Math.PI*2-Math.PI/2;
@@ -10529,7 +10537,7 @@ function brainLayout(){
       force[nodes[i].id].x+=dx/d*f; force[nodes[i].id].y+=dy/d*f;
       force[nodes[j].id].x-=dx/d*f; force[nodes[j].id].y-=dy/d*f;
     }
-    for(const e of D.edges){
+    for(const e of (Array.isArray(D.edges)?D.edges:[])){
       const a=pos[e.source],b=pos[e.target]; if(!a||!b) continue;
       const dx=b.x-a.x,dy=b.y-a.y,d=Math.max(1,Math.hypot(dx,dy));
       const rest=e.kind==="structural"?120:150;
@@ -10548,7 +10556,8 @@ function brainLayout(){
 }
 function brainVisibleNodes(){
   const D=brainState.data; if(!D) return [];
-  return D.nodes.filter(n=>!brainState.hiddenSections.has(n.section));
+  return (Array.isArray(D.nodes)?D.nodes:[]).filter(
+    n=>n&&!brainState.hiddenSections.has(n.section));
 }
 function brainMatches(){
   const q=brainState.search.trim().toLowerCase();
@@ -10599,11 +10608,13 @@ function brainNodeRadius(n){
 }
 function brainDetailHtml(){
   const D=brainState.data; if(!D||!brainState.selected) return "";
-  const n=D.nodes.find(x=>x.id===brainState.selected); if(!n) return "";
-  const out=D.edges.filter(e=>e.source===n.id);
-  const inc=D.edges.filter(e=>e.target===n.id);
+  const allNodes=Array.isArray(D.nodes)?D.nodes:[];
+  const allEdges=Array.isArray(D.edges)?D.edges:[];
+  const n=allNodes.find(x=>x.id===brainState.selected); if(!n) return "";
+  const out=allEdges.filter(e=>e.source===n.id);
+  const inc=allEdges.filter(e=>e.target===n.id);
   const linkBtn=e=>{
-    const other=D.nodes.find(x=>x.id===(e.source===n.id?e.target:e.source));
+    const other=allNodes.find(x=>x.id===(e.source===n.id?e.target:e.source));
     if(!other) return "";
     return `<button class="brain-link-btn" data-brain-select="${esc(other.id)}">
       <span class="brain-dot" style="background:${brainSectionColor(other.section)}"></span>
@@ -10645,7 +10656,8 @@ function pageBrain(D){
   }
   const nodes=brainVisibleNodes();
   const visibleIds=new Set(nodes.map(n=>n.id));
-  const edges=B.edges.filter(e=>visibleIds.has(e.source)&&visibleIds.has(e.target));
+  const edges=(Array.isArray(B.edges)?B.edges:[]).filter(
+    e=>visibleIds.has(e.source)&&visibleIds.has(e.target));
   const matches=brainMatches();
   const matchList=matches?nodes.filter(n=>matches.has(n.id)).slice(0,8):[];
   const c=B.counts;
@@ -10670,8 +10682,9 @@ function pageBrain(D){
       ${showLabel?`<text class="brain-label" y="${brainNodeRadius(n)+15}">${esc(n.title)}</text>`:""}
     </g>`;
   }).join("");
-  const chips=B.sections.map(s=>{
-    const count=B.nodes.filter(n=>n.section===s).length;
+  const chips=(Array.isArray(B.sections)?B.sections:[]).map(s=>{
+    const count=(Array.isArray(B.nodes)?B.nodes:[])
+      .filter(n=>n.section===s).length;
     const off=brainState.hiddenSections.has(s);
     return `<button class="brain-chip${off?" off":""}" data-brain-section="${esc(s)}"
       aria-pressed="${!off}"><span class="brain-dot"
@@ -11901,7 +11914,67 @@ function render(){
   const sprite=AVATAR_SPRITE.size
     ?`<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${[...AVATAR_SPRITE.values()].join("")}</defs></svg>`:"";
   captureNumberSnapshot();
-  document.getElementById("app").innerHTML=sprite+html;
+  /* Perf Phase 1 (F1): same-route live update-এ পুরো shell
+     innerHTML নয় — sidebar/topbar/bottom-nav DOM বেঁচে থাকে
+     (scroll, focus, image decode, animation restart নয়),
+     শুধু বদলানো region (main/sub/panel/slide/modal) swap।
+     Route বদল/modal/nav অবস্থা বদলালে আগের full পথ। */
+  const appEl=document.getElementById("app");
+  const oldShell=appEl.querySelector(".shell");
+  let regionSwapped=false;
+  if(sameRoute&&oldShell&&!state.modalTask&&!state.navOpen){
+    try{
+      const tpl=document.createElement("template");
+      tpl.innerHTML=sprite+html;
+      const frag=tpl.content;
+      const newShell=frag.querySelector(".shell");
+      if(newShell&&newShell.className===oldShell.className){
+        const swapRegion=(sel)=>{
+          const oldEl=appEl.querySelector(sel);
+          const newEl=frag.querySelector(sel);
+          if(oldEl&&newEl){
+            if(oldEl.outerHTML!==newEl.outerHTML)
+              oldEl.replaceWith(newEl);
+          }else if(oldEl&&!newEl){ oldEl.remove(); }
+          else if(!oldEl&&newEl){
+            const anchor=appEl.querySelector(".bottom-nav");
+            if(anchor) anchor.before(newEl);
+            else appEl.appendChild(newEl); } };
+        /* main: topbar node পুরনোটাই ফেরত বসে (search focus/
+           bell state বাঁচে), বাকি main content নতুন। */
+        const oldMain=appEl.querySelector("main");
+        const newMain=frag.querySelector("main");
+        if(oldMain&&newMain){
+          const oldTop=oldMain.querySelector(".topbar");
+          const newTop=newMain.querySelector(".topbar");
+          if(oldTop&&newTop) newTop.replaceWith(oldTop);
+          if(oldMain.outerHTML!==newMain.outerHTML)
+            oldMain.replaceWith(newMain);
+        }
+        swapRegion("aside.sub");
+        swapRegion(".overview-panel");
+        swapRegion(".chat-panel");
+        swapRegion(".decision-slide");
+        swapRegion(".decision-pill");
+        /* Sidebar badge + generated-at text-only update (FE11
+           count truth: badge সংখ্যা নতুন frag থেকেই, এক উৎস)। */
+        const oldCnts=appEl.querySelectorAll("aside.side .cnt");
+        const newCnts=frag.querySelectorAll("aside.side .cnt");
+        if(oldCnts.length===newCnts.length)
+          oldCnts.forEach((el,i)=>{
+            if(el.outerHTML!==newCnts[i].outerHTML)
+              el.replaceWith(newCnts[i]); });
+        const oldBn=appEl.querySelector(".bottom-nav");
+        const newBn=frag.querySelector(".bottom-nav");
+        if(oldBn&&newBn&&oldBn.outerHTML!==newBn.outerHTML)
+          oldBn.replaceWith(newBn);
+        const stamp=appEl.querySelector("[data-generated-at]");
+        if(stamp) stamp.textContent=fmtDate(D.generated_at);
+        regionSwapped=true;
+      }
+    }catch(e){ regionSwapped=false; }
+  }
+  if(!regionSwapped) appEl.innerHTML=sprite+html;
   /* Layout minimize/drag (Alex 2026-12-06 22:56): saved
      order/minimize paint-এর আগেই synchronous বসে — SSE
      re-render-এ flicker/scroll jump নয়। */
@@ -12666,6 +12739,7 @@ function bootReconnecting(){
   setTimeout(()=>loadData().then(ok=>{ if(ok) startSSE(); }),wait);
 }
 let loadSeq=0, loadInFlight=0, loadQueued=false;
+let lastPayloadEtag=null, lastPayloadEtagTenant=null;
 /* Coalescing (Alex 2026-12-06 15:06: live update দেখা যাচ্ছে না):
    SSE refetch max-wait 1s — payload fetch তার চেয়ে ধীর হলে
    (mobile/বড় payload) প্রতিটা নতুন loadData আগেরটার seq
@@ -12727,9 +12801,16 @@ async function loadDataInner(){
     const kill=ctl?setTimeout(()=>ctl.abort(),12000):null;
     let r,next;
     try{
+    const fetchOpts={};
+    if(ctl) fetchOpts.signal=ctl.signal;
+    /* ETag (perf Phase 1, F9): আগের payload-এর ETag পাঠালে
+       data একই থাকলে server 304 দেয় — body parse, signature
+       stringify, diff সব বাদ। Tenant বদলালে ETag বাতিল। */
+    if(lastPayloadEtag&&lastPayloadEtagTenant===state.tenantView
+        &&state.data)
+      fetchOpts.headers={"If-None-Match":lastPayloadEtag};
     r=await fetch("/api/v1/dashboard?tenant="+
-      encodeURIComponent(state.tenantView),
-      ctl?{signal:ctl.signal}:undefined);
+      encodeURIComponent(state.tenantView),fetchOpts);
     if(seq!==loadSeq) return false;
     if(r.status===404&&state.tenantView!=="adiba"){
       /* Tenant আর registry-তে নেই — Adiba view-তে ফিরে আবার পড়ো। */
@@ -12745,7 +12826,14 @@ async function loadDataInner(){
       state.authed=false; state.data=null; stopSSE();
       try{ localStorage.removeItem("adiba-last-payload"); }catch(e){}
       renderLogin(); return false; }
+    if(r.status===304&&state.data){
+      /* Unchanged: শুধু live প্রমাণ timestamp, render নয়। */
+      lastLoadAt=Date.now(); bootRetry=0; boot401Retried=false;
+      state.dataStale=false;
+      return true; }
     if(!r.ok) throw new Error("http "+r.status);
+    try{ lastPayloadEtag=r.headers.get("ETag");
+      lastPayloadEtagTenant=state.tenantView; }catch(e){}
     next=await r.json();
     }finally{ if(kill) clearTimeout(kill); }
     if(seq!==loadSeq) return false;

@@ -79,8 +79,8 @@ for (const sel of [".kpi .num", ".truth-metric .num", ".auto-stat .num",
   assert(NUMBER_MOTION_SELECTOR.includes(sel), "selector: " + sel);
 
 // --- wiring contract ---
-assert(js.includes("captureNumberSnapshot();\n" +
-  '  document.getElementById("app").innerHTML=sprite+html;'),
+assert(js.indexOf("captureNumberSnapshot();") <
+       js.indexOf("if(!regionSwapped) appEl.innerHTML=sprite+html;"),
   "snapshot captured before innerHTML swap");
 assert(js.includes("applyNumberMotion(routeChanged);"),
   "route=count-up, same-route=tween");

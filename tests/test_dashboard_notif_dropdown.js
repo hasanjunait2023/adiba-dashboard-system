@@ -28,7 +28,7 @@ assert(closed.includes('data-notif-toggle="1"'), "bell is a toggle");
 assert(!closed.includes('data-nav="alerts"'), "bell does not navigate");
 assert(!closed.includes("notif-panel"), "no panel when closed");
 assert(closed.includes('aria-expanded="false"'), "collapsed state");
-assert(closed.includes('class="n-badge">2<'), "badge count");
+assert(closed.includes('class="n-badge" title="2">2<'), "badge count");
 
 /* খোলা অবস্থা: card panel, item, severity, footer-এ full page link */
 const open = D.notifBellHtml(data, 2, true);

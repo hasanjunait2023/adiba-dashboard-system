@@ -53,7 +53,7 @@ const ld = dash.slice(ldStart, ldEnd);
 assert(ld.includes("new AbortController()"), "AbortController নেই");
 assert(ld.includes("setTimeout(()=>ctl.abort(),12000)"),
   "12s abort timeout নেই");
-assert(ld.includes("ctl?{signal:ctl.signal}:undefined"),
+assert(ld.includes("fetchOpts.signal=ctl.signal"),
   "fetch-এ signal বাঁধা নেই");
 assert(ld.indexOf("next=await r.json();") > 0 &&
   ld.indexOf("next=await r.json();") <

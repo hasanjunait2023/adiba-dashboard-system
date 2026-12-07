@@ -17,6 +17,12 @@
   --pink:#f06292; --purple:#7c5cff; --blue:#3d9bdc; --green:#2fbf71;
   --orange:#ff9f43; --red:#f04e4e; --teal:#22b8a6; --yellow:#f5b301;
   --radius:18px; --shadow:0 10px 30px rgba(90,80,160,.10);
+  /* FE6 token truth: undefined var-এর fallback-যুদ্ধ বন্ধ —
+     একটাই accent/border/surface/text/glow সংজ্ঞা। */
+  --accent:#2563eb; --border:var(--line); --surface:var(--card);
+  --text:var(--ink); --glow:rgba(37,99,235,.35);
+  --z-base:1; --z-raised:10; --z-sticky:40; --z-overlay:80;
+  --z-modal:120; --z-toast:160;
 }
 *{box-sizing:border-box}
 body{margin:0;color:var(--ink);min-height:100vh;
@@ -6743,3 +6749,25 @@ main.page-home .needs-card .att-btn{min-height:32px;
    bar i background (--teal, non-text) অটুট, 1305 dev-status
    rule ও devices pill rule (উপরে) অটুট। */
 .dev-panel .dev-step.done{color:var(--pill-device-fg)}
+
+/* ===== Perf Phase 1 (2026-12-07) ===== */
+/* F4: scroll চলাকালে backdrop blur বন্ধ — প্রতি frame
+   re-composite নয়; থামলেই আগের glass ফিরে আসে। */
+html.is-scrolling .card,html.is-scrolling .kcard,
+html.is-scrolling .shell,html.is-scrolling aside.side,
+html.is-scrolling .topbar,html.is-scrolling .bottom-nav,
+html.is-scrolling .decision-slide,html.is-scrolling .chat-panel,
+html.is-scrolling .overview-panel{
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important}
+/* F6: লম্বা list row offscreen layout/paint skip। */
+.timeline-row,.audit-row,.chain-row,.task-row{
+  content-visibility:auto;contain-intrinsic-size:auto 56px}
+/* FE1 floating layer: mobile-এ decision slide bottom nav-এর
+   উপরে, call pill-এর জায়গা ছেড়ে — একটার উপর আরেকটা নয়। */
+@media (max-width:760px){
+  .decision-slide,.decision-pill{
+    bottom:calc(150px + env(safe-area-inset-bottom));
+    max-height:38dvh;overflow-y:auto}
+  .install-banner{
+    bottom:calc(92px + env(safe-area-inset-bottom))}}

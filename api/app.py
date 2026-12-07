@@ -1019,7 +1019,19 @@ def _json_variants(payload, want_gzip=True, want_br=True):
     body = json.dumps(payload, default=_json_default,
                       ensure_ascii=False,
                       separators=(",", ":")).encode("utf-8")
-    variants = {"raw": body, "gzip": None, "br": None}
+    # ETag (perf Phase 1, F9): volatile generated_at/host বাদে
+    # content hash — data একই থাকলে client 304 পেয়ে parse/
+    # stringify/diff পুরো বাদ দিতে পারে।
+    etag_src = body
+    if isinstance(payload, dict) and (
+            "generated_at" in payload or "host" in payload):
+        trimmed = {k: v for k, v in payload.items()
+                   if k not in ("generated_at", "host")}
+        etag_src = json.dumps(trimmed, default=_json_default,
+                              ensure_ascii=False,
+                              separators=(",", ":")).encode("utf-8")
+    variants = {"raw": body, "gzip": None, "br": None,
+                "etag": '"' + hashlib.sha256(etag_src).hexdigest()[:32] + '"'}
     if len(body) >= 512:
         if want_gzip:
             gz = gzip.compress(body, compresslevel=6, mtime=0)
@@ -6852,6 +6864,25 @@ class Handler(BaseHTTPRequestHandler):
                 body = variants["raw"]
         else:
             body = variants["raw"]
+        # ETag/304 (perf Phase 1, F9): GET/HEAD JSON-এ If-None-Match
+        # মিললে body পাঠানোই নয়। Auth/no-store অপরিবর্তিত।
+        etag = variants.get("etag")
+        if etag and status == 200 and self.command in ("GET", "HEAD"):
+            variant_etag = etag[:-1] + (
+                '-br"' if encoding == "br" else
+                '-gz"' if encoding == "gzip" else '"')
+            extra["ETag"] = variant_etag
+            inm = self.headers.get("If-None-Match") or ""
+            candidates = [t.strip().removeprefix("W/")
+                          for t in inm.split(",")]
+            if "*" in candidates or variant_etag in candidates:
+                self._note_response(0, "identity", cache_hit=cache_hit)
+                self._headers(304, "application/json; charset=utf-8",
+                              0, {"ETag": variant_etag,
+                                  "Vary": "Accept-Encoding"})
+                if started is not None:
+                    self._record_route_metric(304, 0, "identity")
+                return
         self._note_response(len(body), encoding,
                             cache_hit=cache_hit)
         first_byte_ms = None
