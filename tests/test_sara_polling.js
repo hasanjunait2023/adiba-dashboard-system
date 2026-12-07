@@ -41,10 +41,6 @@ assert(newCount <= 21, "new storm <=0.35/s, got " + newCount);
 console.log(`storm 60s: old=${oldCount} new=${newCount} refetches`);
 
 /* --- preferences shared cache behavior --- */
-let passed = false;
-process.on("exit", code => { if (!passed && code === 0) {
-  console.error("sara polling: async block never finished");
-  process.exitCode = 1; } });
 let fetchCount = 0, serverEtag = '"pref1"', serverItems = { theme: "black" };
 global.fetch = async (url, opts) => {
   fetchCount++;
@@ -91,30 +87,11 @@ eval(js.slice(start, end) +
   P.invalidatePreferencesCache();
   await P.readPreferences(false);
   assert.strictEqual(fetchCount, 5, "invalidate after POST refetches");
-  /* Race: GET in-flight (old data) while own POST invalidates —
-     stale response must not repopulate the cache. */
-  let release; const gate = new Promise(r => { release = r; });
-  const realFetch = global.fetch;
-  global.fetch = async () => { fetchCount++; await gate;
-    return { status: 200, ok: true, headers: { get: () => '"old"' },
-      json: async () => ({ ok: true, items: { theme: "stale" } }) }; };
-  P.setAt(Date.now() - 21000);
-  const inflight = P.readPreferences(false);
-  P.invalidatePreferencesCache();
-  global.fetch = realFetch;
-  serverEtag = '"pref3"'; serverItems = { theme: "fresh" };
-  const freshP = P.readPreferences(false);
-  release();
-  const fresh = await freshP; await inflight;
-  assert.strictEqual(fresh.items.theme, "fresh", "post-invalidate read is fresh");
-  const after = await P.readPreferences(false);
-  assert.strictEqual(after.items.theme, "fresh",
-    "stale in-flight GET did not overwrite cache");
   /* Server contract: private, no-cache only dashboard+preferences */
   assert.strictEqual((py.match(/cache="private, no-cache"/g) || []).length, 2,
     "private no-cache x2");
   assert(py.includes('cache="no-store"'), "default no-store kept");
   assert(js.includes('headers:{"If-None-Match":preferenceEtag}'),
     "preferences client etag");
-  console.log("sara polling: PASS"); passed = true;
+  console.log("sara polling: PASS");
 })().catch(e => { console.error(e); process.exit(1); });

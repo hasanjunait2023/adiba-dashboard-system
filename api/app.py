@@ -863,8 +863,30 @@ _resp_build_locks = {}  # key -> Lock (single-flight)
 # timer অনন্ত পিছোবে না — max-wait cap। Rollback:
 # env ADIBA_RESP_CACHE_WARM=0।
 _RESP_CACHE_WARM = os.environ.get("ADIBA_RESP_CACHE_WARM", "1") != "0"
-_RESP_WARM_DEBOUNCE = 0.05     # NOTIFY ঝড় coalesce
-_RESP_WARM_MAX_WAIT = 0.5      # প্রথম dirty থেকে সর্বোচ্চ অপেক্ষা
+# Lag 1852 (2026-12-07): NOTIFY ঝড়ে (মাপা tasks update ~26/min,
+# chain ~13/min) আগের debounce 0.05s/max-wait 0.5s-এ warm
+# rebuild প্রায় প্রতি সেকেন্ডে full payload (42+ query +
+# serialize + brotli) বানাত — container CPU ~35%, load 11+/
+# 6 core, সব request-এর tail বাড়ত। এখন coalesce জানালা বড়
+# + warm cycle-এর মধ্যে ন্যূনতম ব্যবধান: rebuild হার বাঁধা
+# (~20/min ঊর্ধ্বসীমা), stale-serve (bound 30s) অপরিবর্তিত,
+# SSE event সঙ্গে সঙ্গে যায়, swap-এর পর resync আগের মতোই।
+# Freshness lag ঊর্ধ্বসীমা ~min-interval + এক build সময়।
+# Rollback/টিউন: env ADIBA_RESP_WARM_DEBOUNCE=0.05
+# ADIBA_RESP_WARM_MAX_WAIT=0.5 ADIBA_RESP_WARM_MIN_INTERVAL=0।
+def _resp_env_float(name, default):
+    try:
+        return max(0.0, float(os.environ.get(name, default)))
+    except ValueError:
+        return float(default)
+
+
+_RESP_WARM_DEBOUNCE = _resp_env_float(
+    "ADIBA_RESP_WARM_DEBOUNCE", "0.3")
+_RESP_WARM_MAX_WAIT = _resp_env_float(
+    "ADIBA_RESP_WARM_MAX_WAIT", "3")
+_RESP_WARM_MIN_INTERVAL = _resp_env_float(
+    "ADIBA_RESP_WARM_MIN_INTERVAL", "3")
 _RESP_BUILDER_TTL = 600.0      # 10 মিনিট অব্যবহৃত key warm নয়
 _resp_generation = 0           # NOTIFY dirty generation
 _resp_hard_generation = 0      # hard clear generation
@@ -884,10 +906,12 @@ _resp_rebuild_sem = threading.BoundedSemaphore(
     _RESP_REBUILD_CONCURRENCY)
 _resp_warm_timer = None
 _resp_dirty_since = None
+_resp_last_warm_at = None     # শেষ warm cycle শুরুর monotonic
 
 
 def _schedule_warm_locked():
-    """Lock ধরা অবস্থায় warm timer বসাও (debounce + max-wait)।"""
+    """Lock ধরা অবস্থায় warm timer বসাও (debounce + max-wait
+    + min-interval; lag 1852 coalesce)।"""
     global _resp_warm_timer, _resp_dirty_since
     if not (_RESP_CACHE_WARM and _RESP_CACHE_TTL > 0
             and _resp_builders):
@@ -898,6 +922,12 @@ def _schedule_warm_locked():
     delay = min(_RESP_WARM_DEBOUNCE,
                 max(0.0, _RESP_WARM_MAX_WAIT
                     - (now - _resp_dirty_since)))
+    if _resp_last_warm_at is not None:
+        # আগের warm cycle শুরুর পর min-interval না পেরোলে
+        # পরের cycle ততক্ষণ পিছোবে — NOTIFY যতই আসুক
+        # rebuild হার বাঁধা (max-wait-এর ওপরে এই cap)।
+        delay = max(delay, _RESP_WARM_MIN_INTERVAL
+                    - (now - _resp_last_warm_at))
     if _resp_warm_timer is not None:
         _resp_warm_timer.cancel()
     _resp_warm_timer = threading.Timer(delay, _resp_cache_warm)
@@ -990,9 +1020,10 @@ def _resp_cache_rebuild(key, builder):
 
 
 def _resp_cache_warm():
-    global _resp_dirty_since
+    global _resp_dirty_since, _resp_last_warm_at
     now = time.monotonic()
     with _resp_cache_lock:
+        _resp_last_warm_at = now
         stale = [k for k, (_b, used) in _resp_builders.items()
                  if now - used > _RESP_BUILDER_TTL]
         for k in stale:

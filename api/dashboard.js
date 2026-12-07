@@ -13176,6 +13176,46 @@ function scheduleRefetch(){
    data নেই) false, caller তখনই refetch করে। Seq dedup:
    একই/পুরনো seq আবার apply নয়। */
 let lastChgSeq=0;
+/* Lag fix (Junait 2026-12-07 18:51): chg delta আগে প্রতি event-এ
+   সরাসরি render() ডাকত — refetch-এর 3s min-gap bypass করে
+   event storm-এ সেকেন্ডে বহুবার পুরো shell HTML build +
+   template parse + region swap (main thread long-task, scroll/
+   click lag)। এখন leading+trailing coalesce: idle-র পর প্রথম
+   delta সঙ্গে সঙ্গে render, তারপর DELTA_RENDER_MIN_GAP_MS-এর
+   মধ্যে যত delta-ই আসুক একটাই trailing render (data state
+   সঙ্গে সঙ্গে patch হয়, হারায় না)। Hidden tab-এ render নয়
+   (pendingRender, visible ফিরলেই render+resync), scroll
+   চলাকালীন loadData-র মতোই defer (সর্বোচ্চ 1.5s)। */
+const DELTA_RENDER_MIN_GAP_MS=500;
+let lastDeltaRenderAt=0, deltaRenderTimer=null, deltaRenderFirstAt=0;
+function deltaRenderWaitMs(now,lastAt){
+  return lastAt?Math.max(0,DELTA_RENDER_MIN_GAP_MS-(now-lastAt)):0; }
+function scheduleDeltaRender(){
+  if(typeof document!=="undefined"&&document.hidden){
+    pendingRender=true; return; }
+  const now=Date.now();
+  const wait=deltaRenderWaitMs(now,lastDeltaRenderAt);
+  const scrolling=typeof scrollRenderDecision==="function"
+    &&scrollRenderDecision(now,lastScrollAt,deltaRenderFirstAt)==="defer";
+  if(!wait&&!scrolling&&!deltaRenderTimer){
+    lastDeltaRenderAt=now; deltaRenderFirstAt=0; render(); return; }
+  if(!deltaRenderFirstAt) deltaRenderFirstAt=now;
+  if(deltaRenderTimer||typeof setTimeout==="undefined") return;
+  deltaRenderTimer=setTimeout(()=>{
+    deltaRenderTimer=null;
+    if(typeof document!=="undefined"&&document.hidden){
+      pendingRender=true; deltaRenderFirstAt=0; return; }
+    if(typeof scrollRenderDecision==="function"
+        &&scrollRenderDecision(Date.now(),lastScrollAt,
+          deltaRenderFirstAt)==="defer"){
+      deltaRenderTimer=setTimeout(()=>{
+        deltaRenderTimer=null; deltaRenderFirstAt=0;
+        lastDeltaRenderAt=Date.now(); render(); },200);
+      return; }
+    deltaRenderFirstAt=0;
+    lastDeltaRenderAt=Date.now(); render();
+  },Math.max(wait,scrolling?200:1));
+}
 function applyChgDelta(d){
   if(!d||d.type!=="chg"||!d.seq||d.seq<=lastChgSeq) return false;
   lastChgSeq=d.seq;
@@ -13186,7 +13226,7 @@ function applyChgDelta(d){
     &&(!t.tenant_id||!d.tenant||t.tenant_id===d.tenant));
   if(d.op==="DELETE"){
     if(i<0) return true;
-    tasks.splice(i,1); render(); return true; }
+    tasks.splice(i,1); scheduleDeltaRender(); return true; }
   if(i<0||!d.row||typeof d.row!=="object") return false;
   /* Payload row-এর field নামের সঙ্গে মিলিয়ে শুধু জানা field patch;
      derived field (list_key ইত্যাদি) পুরনোই থাকে, refetch-এ ঠিক হবে। */
@@ -13195,7 +13235,7 @@ function applyChgDelta(d){
    "device","gate","priority","progress_pct","updated_at",
    "completed_at","blocked_at"].forEach(k=>{
     if(d.row[k]!==undefined) t[k]=d.row[k]; });
-  render(); return true;
+  scheduleDeltaRender(); return true;
 }
 function startSSE(){
   if(sse) sse.close();
@@ -16019,7 +16059,7 @@ if(typeof module!=="undefined" && module.exports){
     mentorStageFrontierKey,mentorStageWireFraction,
     mentorStageReady,MENTOR_STAGE_PHOTOS,
     dailyAnalyticsData,dailyAnalyticsHtml,
-    scrollRenderDecision,
+    scrollRenderDecision,deltaRenderWaitMs,
     devIsOwner,devToggleHtml,devStatusInfo,devReceiptText,
     devBuildPayload,devComposerHtml,devPanelHtml,
     devPanelItemHtml,devState,DEV_KINDS,
