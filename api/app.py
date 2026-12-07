@@ -9754,6 +9754,15 @@ class Handler(BaseHTTPRequestHandler):
         # মাত্র (body নেই), বাকি সব 405 আগের মতোই।
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
+        # O11 (Claude review loop): /web-v2 asset ও ?ui=v2 shell-এও
+        # HEAD — _send_web_v2 HEAD-এ body লেখে না।
+        if path in ("/", "/board") and \
+                (parse_qs(parsed.query).get("ui") or [None])[0] == "v2":
+            self._send_web_v2("index.html")
+            return
+        if path == "/web-v2" or path.startswith("/web-v2/"):
+            self._send_web_v2(path[len("/web-v2"):])
+            return
         if path in STATIC_FILES:
             fname, ctype = STATIC_FILES[path]
             version = (parse_qs(parsed.query).get("v") or [None])[0]

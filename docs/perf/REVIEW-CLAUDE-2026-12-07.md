@@ -51,3 +51,23 @@ the docs and diff, ran all JS tests, `py_compile`, `go test`, and
 - ui_audit (35 routes × 3 viewports): **0 page errors, 0 horizontal overflow**.
 - Route-change render: kanban 92ms, timeline 87ms, chain 87ms, home 82ms. O1 is still open: needs virtualization.
 - JS 88/92 pass (the same 4 asset failures as O2), web parity tests PASS, migration tests PASS, `go test` PASS.
+
+## Loop round 3 (main 605ef51: critical CSS split, chg-hub delta SSE, rollup writer)
+
+### Fixed on PR #3
+| # | Finding | Fix |
+|---|---|---|
+| R7 | **On main the minified bundle is stale again.** `dashboard.js` sha 51b4a639… ≠ manifest ec0714b5…, so `test_static_minify` fails on main. The server guard then serves the unminified source (about 30% bigger), and if the deploy gate requires a passing suite, deploys are blocked. | Regenerated with the pinned esbuild. test OK. |
+| R8 | O10: `test_api_v2_slice.py` needed `PYTHONPATH=api`. | Added `sys.path` insert in the test itself. Now OK standalone. |
+| R9 | O11: HEAD on `/web-v2/*` and `/?ui=v2` returned 405. | Routed in `_do_HEAD_impl`. HEAD returns 200 with `Content-Encoding: br` and immutable cache, no body. |
+
+### Open (dev agent)
+| # | Item |
+|---|---|
+| **O12** | **R6/R7 keep recurring because nothing automates the minify step.** Recommend that `deploy/verify_deploy.py` (or Adiba's push-sync script) runs `deploy/build_static.py` before the test gate, so a stale min can never land. Until then, any PR that edits dashboard.js/css must commit the regenerated min files. |
+| O13 | `tests/test_chg_hub.py` also needs `PYTHONPATH=api` (`import brain`). Same fix as R8. |
+| O14 | `dashboard.css` budget_pass is false against the 30KB br budget. Now that the CSS is split into critical + full, the budget should apply to `dashboard-critical.css` instead. Update `build_static.py` BUDGETS. |
+| O8 | Still open: `change_log` retention (HIGH). |
+
+### Measured
+ui_audit: 0 errors, 0 overflow, 0 empty pages. Route-change render: kanban 112ms, home 76ms, timeline 63ms (O1 still open). JS 88/92 (O2), gateway and web tests PASS.
