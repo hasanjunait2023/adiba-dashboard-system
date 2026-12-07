@@ -27,6 +27,15 @@ class SliceMapTest(unittest.TestCase):
         for name, keys in app.DASH_SLICES.items():
             self.assertLess(len(keys), len(app.DASH_QUERIES), name)
 
+    def test_react_route_needs(self):
+        # Checker FAIL 2026-12-07: Agents team queue tasks থেকে,
+        # Kanban aggregate badge headline_counts থেকে।
+        self.assertIn("tasks", app.DASH_SLICES["agents"])
+        self.assertIn("headline_counts", app.DASH_SLICES["kanban"])
+        self.assertIn("decision_requests",
+                      app.DASH_SLICES["decisions"])
+        self.assertIn("chat_messages", app.DASH_SLICES["chats"])
+
     def test_hub_only_home_agents(self):
         self.assertEqual(app.DASH_HUB_SLICES,
                          frozenset({"home", "agents"}))
