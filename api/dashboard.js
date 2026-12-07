@@ -1259,6 +1259,24 @@ const PARKED_REASONS=[
    note:"opens when the other agent responds"},
   {key:"other",label:"Other parked",
    note:"no recorded reason yet — honest bucket, not guessed"}];
+/* Perf (review loop): parkedReason fallback প্রতিটা parked card-এ
+   পুরো pool scan + প্রতি sibling-এ lowercase করত — O(parked × n),
+   kanban render-এ ~18ms/500 task। এখন pool প্রতি একবার title index;
+   index শুধু চলতি synchronous pass-এ বাঁচে (microtask-এ clear),
+   তাই in-place delta patch-এ কখনো stale হয় না। */
+const normTitle=s=>String(s||"").trim().toLowerCase();
+let sameTitleIdx=null;
+function sameTitleGroup(pool,title){
+  if(!sameTitleIdx||sameTitleIdx.pool!==pool){
+    const map=new Map();
+    for(const o of pool){
+      if(!o) continue;
+      const k=normTitle(o.title);
+      const g=map.get(k); if(g) g.push(o); else map.set(k,[o]); }
+    sameTitleIdx={pool,map};
+    queueMicrotask(()=>{ sameTitleIdx=null; }); }
+  return sameTitleIdx.map.get(normTitle(title))||[];
+}
 function parkedReason(t, pool){
   if(!t||t.status!=="parked") return null;
   const explicit=String(t.parked_reason||t.park_reason||"").toLowerCase();
@@ -1293,9 +1311,7 @@ function parkedReason(t, pool){
   }else{
   const siblings=Array.isArray(pool)?pool
     :(state.data&&state.data.tasks)||[];
-  const norm=s=>String(s||"").trim().toLowerCase();
-  const sameTitle=title?siblings.filter(o=>o&&
-    norm(o.title)===norm(title)):[];
+  const sameTitle=title?sameTitleGroup(siblings,title):[];
   if(sameTitle.some(o=>o.task_key!==key&&
       o.status!=="parked"&&o.status!=="সম্পন্ন")||sameTitle.length>=3)
     return "duplicate";

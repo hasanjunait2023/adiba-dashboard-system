@@ -118,3 +118,16 @@ ui_audit: 0 errors, 0 overflow, 0 empty pages. Route-change render: kanban 112ms
 
 ### Measured
 JS 92/96 (the 4 asset failures are O2), with test_static_minify, verify_deploy_min, sara_polling and web_v2_serve all OK. The min bundle was rebuilt with the pinned esbuild.
+
+## Loop round 7: kanban render profiling (scope per Alex: speed, frontend, bugs/errors)
+
+CDP CPU profile of 10 kanban re-renders (500 tasks, desktop):
+
+| # | Finding | Fix |
+|---|---|---|
+| R16 | `parkedReason` same-title fallback scanned the whole pool and lowercased every sibling for **each** parked card: O(parked × n). With 500 tasks that cost ~18ms of CPU per kanban render (`norm` plus `parkedReason` were the #2 hotspot after innerHTML). | A per-pool title index (`sameTitleGroup`) is built once per synchronous pass and cleared in a microtask, so it can never go stale after in-place delta patches. `norm` dropped out of the profile. `tests/test_parked_reason_index.js` checks 20 randomized pools for equivalence with the old algorithm and confirms an in-place patch rebuilds the index. |
+
+### Profile after fix (remaining kanban cost)
+- `render` self (shell innerHTML parse) is about 80ms/render. **O1 is still the main lever**: route change rebuilds the whole shell, sidebar and panels included. Only region swap or virtualization will bring this under 16ms.
+- `replaceWith` (swapRegion) is about 13ms. No listener, DOM, or heap growth across 60 renders (no leak).
+- `tickStopwatches` `getClientRects` is cheap unless layout is dirty. It runs on the 1 Hz interval only, so no change.
