@@ -625,10 +625,35 @@ function esc(s){
     {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 function num(v){ const n=parseFloat(v); return isNaN(n)?0:n; }
+/* Perf (review loop): toLocale*String(locale,opts) প্রতি call-এ নতুন
+   Intl formatter বানায় (দামি) — Home render-এ ~15ms/render শুধু
+   এতে। Formatter একবার বানিয়ে cache; output হুবহু (একই locale +
+   option, date/time component সবসময় explicit)। */
+const INTL_CACHE=new Map();
+function intlFmt(key,make){
+  let f=INTL_CACHE.get(key);
+  if(!f){ try{ f=make(); }catch(e){ f=null; } INTL_CACHE.set(key,f); }
+  return f;
+}
+const DHAKA_HM=()=>intlFmt("dhaka-hm",()=>new Intl.DateTimeFormat("en-US",
+  {timeZone:"Asia/Dhaka",hour:"numeric",minute:"2-digit"}));
+const DHAKA_H=()=>intlFmt("dhaka-h",()=>new Intl.DateTimeFormat("en-US",
+  {timeZone:"Asia/Dhaka",hour:"numeric"}));
+const DHAKA_DM=()=>intlFmt("dhaka-dm",()=>new Intl.DateTimeFormat("en-GB",
+  {timeZone:"Asia/Dhaka",day:"numeric",month:"short"}));
+const UTC_DM=()=>intlFmt("utc-dm",()=>new Intl.DateTimeFormat("en-GB",
+  {day:"numeric",month:"short",timeZone:"UTC"}));
+function fmtWith(getFmt,ms){
+  const d=new Date(ms), f=getFmt();
+  /* toLocale*String-এর মতোই invalid date-এ "Invalid Date"
+     (Intl.format এখানে throw করে)। */
+  if(!Number.isFinite(d.getTime())) return "Invalid Date";
+  return f?f.format(d):d.toString(); }
 function fmtMoney(v){
   const n=num(v), sign=n<0?"-":"";
-  return sign+"$"+Math.abs(n).toLocaleString("en-US",
-    {minimumFractionDigits:2,maximumFractionDigits:2});
+  const f=intlFmt("money2",()=>new Intl.NumberFormat("en-US",
+    {minimumFractionDigits:2,maximumFractionDigits:2}));
+  return sign+"$"+(f?f.format(Math.abs(n)):Math.abs(n).toFixed(2));
 }
 function fmtBytes(v){
   const n=num(v); if(!n) return "—";
@@ -3388,7 +3413,21 @@ function projectAggFor(D,spaceKey){
     receiptLess:sum("tasks_receipt_less"),
     mamaWaiting:sum("tasks_mama_waiting")};
 }
+/* Perf (review loop): kpis(D) এক render-এ ~17 বার (shell badge +
+   page section) পুরো task list scan করত। nowMs ছাড়া call একই
+   synchronous pass-এ একই D-র জন্য একবারই হিসাব — microtask-এ
+   memo clear, তাই live data/দিন বদলে কখনো stale নয়। Caller-রা
+   result mutate করে না (audit: কোনো k.x= assignment নেই)। */
+let kpisMemo=null;
 function kpis(D,nowMs){
+  if(nowMs!==undefined||!D) return kpisCompute(D,nowMs);
+  if(kpisMemo&&kpisMemo.D===D) return kpisMemo.v;
+  const v=kpisCompute(D);
+  if(!kpisMemo) queueMicrotask(()=>{ kpisMemo=null; });
+  kpisMemo={D,v};
+  return v;
+}
+function kpisCompute(D,nowMs){
   const tasks=D.tasks||[];
   const by=countBy(tasks,"status");
   /* Ready (is_ready, 0050) is prepared backlog, not queue:
@@ -3609,7 +3648,7 @@ function doneColumnHtml(board,items){
     </div>`;
 }
 if(typeof module!=="undefined" && module.exports){
-  module.exports={pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
+  module.exports={fmtWith,intlFmt,pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
     dailyReportText,mentorIdForSpace,isMentorSpaceKey,spaceKeyForMentorId,mentorDisplayLabel,displaySpaceName,displayTeamName,displayOwnerName,displayChatAgentName,displayChatThreadName,spaceKind,groupedSpaces,countBy,STATUS_META,OPEN_STATUSES,
     isStaleTask,isNoPickupTask,pickupFlag,isSpawnLessTask,spawnFlag,boardTruth,boardTruthCard,decisionAge,fmtAge,attentionQueue,snoozedAttention,
     acknowledgedAttention,
@@ -3903,10 +3942,8 @@ function hourlyDurationHtml(t, now){
   return `<span class="pill device" title="Total time ${basis} until completion">${icon("clock")} Took ${fmtAge(done-from)}</span>`;
 }
 function hourlyLabel(bucket, now){
-  const fmt=ms=>new Date(ms).toLocaleTimeString("en-US",
-    {timeZone:"Asia/Dhaka",hour:"numeric",minute:"2-digit"});
-  const day=ms=>new Date(ms).toLocaleDateString("en-GB",
-    {timeZone:"Asia/Dhaka",day:"numeric",month:"short"});
+  const fmt=ms=>fmtWith(DHAKA_HM,ms);
+  const day=ms=>fmtWith(DHAKA_DM,ms);
   const range=fmt(bucket.start)+"–"+fmt(bucket.end);
   if(bucket.isCurrent) return "This hour · "+range;
   return (day(bucket.start)!==day(now)?day(bucket.start)+" · ":"")+range;
@@ -3920,8 +3957,7 @@ function hourlyNewTasksCard(D, now){
       <a href="#" data-task="${esc(t.task_key)}"><b>${esc(t.title)}</b></a>
       ${tenantBadge(t)}
       <span class="small muted" title="${esc(displayTeamName(teamNameOf(t)))}">${esc(displayTeamName(teamNameOf(t)))} ·
-        ${new Date(t.created_at).toLocaleTimeString("en-US",
-          {timeZone:"Asia/Dhaka",hour:"numeric",minute:"2-digit"})}</span>
+        ${fmtWith(DHAKA_HM,Date.parse(t.created_at))}</span>
       ${statusPill(t.status)} ${stopwatchHtml(t,now)}</li>`).join("");
     return `<div class="hourly-row">
       <div class="hourly-head"><span class="hourly-label">${esc(hourlyLabel(b,now))}</span>
@@ -3948,8 +3984,7 @@ function hourlyCompletedCard(D, now){
       <a href="#" data-task="${esc(t.task_key)}"><b>${esc(t.title)}</b></a>
       ${tenantBadge(t)}
       <span class="small muted" title="${esc(displayTeamName(teamNameOf(t)))}">${esc(displayTeamName(teamNameOf(t)))} ·
-        ${new Date(t.completed_at).toLocaleTimeString("en-US",
-          {timeZone:"Asia/Dhaka",hour:"numeric",minute:"2-digit"})}</span>
+        ${fmtWith(DHAKA_HM,Date.parse(t.completed_at))}</span>
       ${hourlyDurationHtml(t,now)}</li>`).join("");
     return `<div class="hourly-row">
       <div class="hourly-head"><span class="hourly-label">${esc(hourlyLabel(b,now))}</span>
@@ -4741,10 +4776,8 @@ function hourlyPeakHtml(D, now){
   now=now||Date.now();
   const {buckets,peak,total24,new24,source,exact}=
     hourlyPeakData(D,now);
-  const hourFmt=ms=>new Date(ms).toLocaleTimeString("en-US",
-    {timeZone:"Asia/Dhaka",hour:"numeric"});
-  const dayFmt=ms=>new Date(ms).toLocaleDateString("en-GB",
-    {timeZone:"Asia/Dhaka",day:"numeric",month:"short"});
+  const hourFmt=ms=>fmtWith(DHAKA_H,ms);
+  const dayFmt=ms=>fmtWith(DHAKA_DM,ms);
   const label=b=>(dayFmt(b.start)!==dayFmt(now)
     ?dayFmt(b.start)+" · ":"")+hourFmt(b.start)+
     (b.isCurrent?" · this hour":"");
@@ -4817,9 +4850,7 @@ function dailyAnalyticsHtml(D,k,now){
   const data=dailyAnalyticsData(D,now,k);
   const {buckets,exact}=data;
   const fmtDay=day=>{
-    const d=new Date(day+"T12:00:00Z");
-    return d.toLocaleDateString("en-GB",
-      {day:"numeric",month:"short",timeZone:"UTC"}); };
+    return fmtWith(UTC_DM,Date.parse(day+"T12:00:00Z")); };
   const stat=(label,value,sub)=>`<div class="daily-stat">
       <span class="lbl">${label}</span>
       <b>${value===null||value===undefined?"—":value}</b>
@@ -11859,6 +11890,7 @@ function render(){
     scrollDeferFirstAt=0;
   }
   AVATAR_SPRITE.clear();
+  kpisMemo=null; /* একই tick-এ data patch-এর পর render-ও fresh kpis */
   const D=state.data;
   if(!state.authed||!D){ renderLogin(); return; }
   const route=parseRoute();

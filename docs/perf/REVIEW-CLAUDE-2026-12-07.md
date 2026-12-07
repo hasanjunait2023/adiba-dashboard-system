@@ -162,3 +162,12 @@ ui_audit (35 routes × 3 viewports): 0 page errors, 0 overflow, 0 empty. JS 95/9
 | R22 | Design: a pager inside the `.card` was covered by the layout drag handle (`.layout-ctl`), so the click didn't register. A browser test caught it. | The pager sits above the card, left-aligned. |
 
 Browser: 120 → 360 rows (kept across a live re-render) → collapse to 120, focus kept, 0 errors. ui_audit: 0 errors, 0 overflow, timeline clipped 0. JS 96/100 (the 4 failures are O2).
+
+## Loop round 11: Home render CPU
+
+| # | Finding | Fix |
+|---|---|---|
+| R23 | `toLocaleTimeString/DateString(locale, opts)` and `Number.toLocaleString` build a **new Intl formatter on every call**. On Home, `fmtDay`, `dayFmt`, `hourFmt`, `hourlyLabel` and the hourly rows took about 15ms of CPU per render. | `intlFmt()` caches the formatter instances. `fmtWith()` keeps the old `"Invalid Date"` output (Intl.format would throw). Also applied to `fmtMoney`. `tests/test_intl_fmt_cache.js` compares 2,000 timestamps across 4 formats, plus money and NaN cases, and gets byte-identical output. |
+| R24 | `kpis(D)` is called about 17 times per render (shell badges plus page sections), and each call scans the full task list. | Memoized per synchronous pass for the same `D`. The memo is cleared by microtask **and at `render()` start**, so a same-tick data patch is never stale. Calls with `nowMs` bypass the memo. Callers were audited: none mutate the result. `tests/test_kpis_memo.js`. |
+
+**Route-switch benchmark** (30 switches across 10 routes, 3 runs each, the whole PR #5 vs origin/main): p50 **55–68 → 39–46ms**, p90 **94–107 → 65–77ms** (about −25% to −30%). JS 98/102 (the 4 failures are O2).
