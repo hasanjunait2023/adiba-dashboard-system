@@ -56,9 +56,9 @@ assert(D.mentorReadySpan({ready: 4, mentorReady: 3})
    funnel Ready row, flow-health footer. */
 /* Homepage polish (Alex 2026-12-06 23:23): duplicate KPI card
    বাদে compact totals strip — Ready cell-এ mentor-ready একই। */
-assert(src.includes("<b>${k.ready}</b><small>${mentorReadySpan(k)}</small>"),
+assert(src.includes("<b>${k.ready}</b><small>is_ready, all waiting statuses · ${mentorReadySpan(k)}</small>"),
   "Home totals Ready cell shows mentor-ready beside Ready");
-assert(src.includes('["Ready backlog",k.ready,"",mentorReadyNote(k)]'),
+assert(src.includes('["Ready backlog (is_ready, all waiting statuses)",k.ready,"",mentorReadyNote(k)]'),
   "Status funnel Ready row carries mentor-ready note");
 assert(src.includes("Ready ${k.ready} (${mentorReadySpan(k)})"),
   "flow-health footer shows mentor-ready beside Ready");

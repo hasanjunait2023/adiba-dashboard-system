@@ -1,51 +1,51 @@
 {
  "dashboard.js": {
   "min_file": "dashboard.min.js",
-  "source_sha256": "214c2bafd2efd8db5314bc87d78ec2aff9376a0ea6f3af2ee204e73e2b7e715a",
-  "min_sha256": "0f01c72556056957eb0f2190459175d2022e7a3da6a3d14bfa1040960de2409e",
+  "source_sha256": "f51e591816138c03918d046ee99cf5bd624bb2afd49987b4e1433bf21d75de41",
+  "min_sha256": "80807625dbec110fc97b986adeafbc9b5e47cca7771ff84f0fbb035705446683",
   "source": {
-   "raw": 874925,
-   "gzip": 253946,
-   "brotli": 199008
+   "raw": 877792,
+   "gzip": 254611,
+   "brotli": 199633
   },
   "min": {
-   "raw": 619047,
-   "gzip": 180003,
-   "brotli": 143528
+   "raw": 620752,
+   "gzip": 180361,
+   "brotli": 143909
   },
   "budget_br": 150000,
   "budget_pass": true
  },
  "dashboard.css": {
   "min_file": "dashboard.min.css",
-  "source_sha256": "b8727cd022dd1caa75c3d742e0748fafaee7692df5fba4c615a7802f38066694",
-  "min_sha256": "609c863af7468d518832df5f9d8f5a52a3bc1b89ff37f9c2d5bbe755b81a8720",
+  "source_sha256": "32442d6025b03fd85d5846716055cc743a88ae412149ad7af0821cfab9219841",
+  "min_sha256": "c8ac12d5a12d7bdf90c3ea469753005c3ac16c799482440718ee95e6a24d5e80",
   "source": {
    "raw": 377897,
-   "gzip": 86421,
-   "brotli": 67885
+   "gzip": 86422,
+   "brotli": 67890
   },
   "min": {
    "raw": 294055,
    "gzip": 54587,
-   "brotli": 43528
+   "brotli": 43472
   },
   "budget_br": 30000,
   "budget_pass": false
  },
  "dashboard-critical.css": {
   "min_file": "dashboard-critical.min.css",
-  "source_sha256": "ed8ed3cea8475692db9408c8a7003242a28ae11617c189c2a06d8f0e3bfac225",
-  "min_sha256": "40134ce8e47d442f7fd379dd5551a5076b106e3fd3b05b0dc8db55469115fd9b",
+  "source_sha256": "bd3c8542a58722a7b9018b81286e220858a19e60e9ff48a83215cac03f1472d1",
+  "min_sha256": "1292c11ee4f6491f74fb22a46716c7cb3b82aa92a7ef96d6d50b0aedf3d30591",
   "source": {
    "raw": 136151,
-   "gzip": 32474,
-   "brotli": 27192
+   "gzip": 32475,
+   "brotli": 27170
   },
   "min": {
    "raw": 110178,
-   "gzip": 22409,
-   "brotli": 19125
+   "gzip": 22410,
+   "brotli": 19147
   },
   "budget_br": 30000,
   "budget_pass": true

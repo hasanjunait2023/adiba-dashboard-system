@@ -27,6 +27,7 @@ class TestStaticMinify(unittest.TestCase):
     def test_app_serves_min_only_on_hash_match(self):
         app = (API / "app.py").read_text(encoding="utf-8")
         self.assertIn("static-manifest.json", app)
+        # ebb1be0 refactored the inline tuple into _MIN_GUARDED.
         self.assertIn('_MIN_GUARDED = ("dashboard.js", "dashboard.css", '
                       '"dashboard-critical.css")', app)
         self.assertIn("if fname in _MIN_GUARDED:", app)

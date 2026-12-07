@@ -151,6 +151,52 @@ class TestBackgroundJobsFilterGuard(unittest.TestCase):
             self._err(self.AGENT, "owner=&owner=adiba")[0], 400)
 
 
+class TestBoardTaskFlowFilterGuard(unittest.TestCase):
+    """febe1705: /board + /task-flow-এ status silent ignore নয়
+    (cross/jobs/background-jobs pattern; tenant/limit সমর্থিত,
+    caller কেউ status= পাঠায় না — audit 2026-12-07)।"""
+
+    AGENT = {"kind": "agent", "tenant": "adiba", "agent": "x"}
+    OWNER = {"kind": "owner", "tenant": "adiba", "agent": "alex"}
+
+    def _err(self, principal, query):
+        from urllib.parse import parse_qs
+        return app.board_taskflow_filter_error(
+            principal, parse_qs(query))
+
+    def test_status_400_not_silent(self):
+        for q in ("status=running", "status=চলছে&limit=30",
+                  "status=running&tenant=adiba",
+                  "from_tenant=adiba", "to_tenant=adiba",
+                  "owner=adiba"):
+            err = self._err(self.AGENT, q)
+            self.assertEqual(err[0], 400, q)
+        self.assertEqual(self._err(self.OWNER, "status=x")[0], 400)
+        self.assertEqual(self._err(self.OWNER, "owner=sara")[0], 400)
+
+    def test_other_tenant_403_priority(self):
+        for q in ("owner=sara", "owner=sara&status=x",
+                  "status=x&from_tenant=sara",
+                  "owner=adiba&owner=sara",
+                  "to_tenant=sara&status=running"):
+            err = self._err(self.AGENT, q)
+            self.assertEqual(err[0], 403, q)
+            self.assertEqual(err[1]["error"], "scope_denied")
+
+    def test_empty_and_supported_params_pass(self):
+        for q in ("", "limit=30", "tenant=adiba",
+                  "tenant=adiba&limit=30", "status=", "owner=",
+                  "status=&owner=", "from_tenant=&to_tenant="):
+            self.assertIsNone(self._err(self.AGENT, q), q)
+            self.assertIsNone(self._err(self.OWNER, q), q)
+
+    def test_duplicate_empty_plus_value_400(self):
+        self.assertEqual(
+            self._err(self.AGENT, "status=&status=x")[0], 400)
+        self.assertEqual(
+            self._err(self.AGENT, "owner=&owner=adiba")[0], 400)
+
+
 class TestHttpBehaviour(unittest.TestCase):
     """আসল HTTP server (ephemeral port) — DB না থাকলেও আচরণ যাচাই।"""
 
@@ -245,6 +291,28 @@ class TestHttpBehaviour(unittest.TestCase):
                         "chain_events", "receipts", "blockers"):
                 self.assertIn(key, body)
                 self.assertIsInstance(body[key], list)
+
+    def test_dashboard_events_silent_filter_400_febe1905(self):
+        # febe1905: /dashboard + /board/events-এ status/from_tenant/
+        # to_tenant/owner silent ignore নয় — authed 400, unauth
+        # আগেই 401 (auth-first অপরিবর্তিত)।
+        for path in ("/api/v1/dashboard?status=running",
+                     "/api/v1/dashboard?tenant=adiba&owner=adiba",
+                     "/api/v1/dashboard?from_tenant=adiba",
+                     "/api/v1/board/events?status=running",
+                     "/api/v1/board/events?to_tenant=adiba"):
+            status, _ = self._req(
+                path, headers=self._authed_headers())
+            self.assertEqual(status, 400, path)
+            status, _ = self._req(path)
+            self.assertEqual(status, 401, path)
+
+    def test_dashboard_supported_params_not_400_febe1905(self):
+        # বৈধ tenant+slice অক্ষত: DB থাকলে 200, না থাকলে 503।
+        status, _ = self._req(
+            "/api/v1/dashboard?tenant=adiba&slice=full",
+            headers=self._authed_headers())
+        self.assertIn(status, (200, 503))
 
     def test_bogus_session_cookie_401(self):
         # ভুয়া/মেয়াদোত্তীর্ণ session fail-closed — 401-ই থাকবে

@@ -11,7 +11,7 @@ const end = src.indexOf("function startSSE(){");
 assert.ok(start > 0 && end > start, "applyChgDelta block");
 let renders = 0;
 const context = vm.createContext({
-  console,
+  console, setTimeout, clearTimeout,
   state: {data: {tasks: [
     {task_key: "k1", tenant_id: "adiba", status: "পাওয়া",
      progress_pct: 0, list_key: "backend-main"},
@@ -41,5 +41,13 @@ assert.equal(apply({type: "chg", seq: 7, tenant: "adiba",
 assert.equal(apply({type: "chg", seq: 8, tenant: "adiba",
   entity: "tasks", op: "DELETE", key: "k1", row: {}}), true);
 assert.equal(context.state.data.tasks.length, 1);
-assert.ok(renders >= 2);
-console.log("chg delta ok");
+// Lag fix 2026-12-07: delta render coalesce — প্রথমটা leading
+// সঙ্গে সঙ্গে, 500ms min-gap-এর মধ্যে পরেরগুলো একটাই trailing।
+assert.equal(renders, 1, "burst coalesced to leading render");
+assert.equal(context.deltaRenderWaitMs(1000, 0), 0);
+assert.equal(context.deltaRenderWaitMs(1000, 800), 300);
+assert.equal(context.deltaRenderWaitMs(2000, 800), 0);
+setTimeout(() => {
+  assert.equal(renders, 2, "trailing render after min-gap");
+  console.log("chg delta ok");
+}, 700);

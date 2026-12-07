@@ -4745,8 +4745,8 @@ function statusFunnelHtml(D, k){
   k=k||kpis(D);
   const rows=[
     ["Queue · waiting/planning",k.waiting,""],
-    ["Awaiting approval",k.awaiting||0,""],
-    ["Ready backlog",k.ready,"",mentorReadyNote(k)],
+    ["Awaiting approval (excl. Ready + alarm)",k.awaiting||0,""],
+    ["Ready backlog (is_ready, all waiting statuses)",k.ready,"",mentorReadyNote(k)],
     ["Running",k.running,""],
     ["Verification",k.verify,"orange"],
     ["Done",k.done,"green"],
@@ -4761,7 +4761,8 @@ function statusFunnelHtml(D, k){
       analyticsBarRow(esc(label),num(v),max,
         esc(pctOf(v)+(sub?" \u00b7 "+sub:"")),cls)).join("")}
     <p class="small muted">Queue excludes Ready + alarm-class
-    (canonical headline definition, same as Home/Kanban).</p></div>`;
+    (canonical headline definition, same as Home/Kanban). Counts cover the
+    current tenant view only.</p></div>`;
 }
 function teamThroughputRows(D){
   const statRows=(D.team_work_stats||[]).filter(s=>
@@ -5573,9 +5574,9 @@ function pageHome(D){
     <div class="home-totals-cell"><span class="lbl">Total tasks${k.hasAggregate?"":' <span class="pill wait" title="Aggregate unavailable — counts from the latest 500 tasks per tenant only">partial</span>'}</span>
       <b>${k.total}</b><small>all statuses, one board</small></div>
     <div class="home-totals-cell"><span class="lbl">${icon("clock")} Queue</span>
-      <b>${k.waiting}</b><small>waiting/planning · awaiting approval ${k.awaiting||0}</small></div>
+      <b>${k.waiting}</b><small>waiting/planning · awaiting approval (excl. Ready + alarm) ${k.awaiting||0} · current tenant view only</small></div>
     <div class="home-totals-cell"><span class="lbl">${icon("check")} Ready backlog</span>
-      <b>${k.ready}</b><small>${mentorReadySpan(k)}</small></div>
+      <b>${k.ready}</b><small>is_ready, all waiting statuses · ${mentorReadySpan(k)}</small></div>
     <div class="home-totals-cell"><span class="lbl">${icon("ban")} Open blockers</span>
       <b style="color:${k.openBlockers?"var(--red)":"var(--green)"}">${k.openBlockers}</b>
       <small>blocked tasks ${k.blocked}</small>
@@ -9261,7 +9262,7 @@ function voiceKeyCardHtml(D){
     <p class="small muted">Key সরাসরি VPS-এর secure file-এ (600) যাবে,
       provider-এ যাচাইয়ের পর। এখানে দেখানো/store করা হয় না;
       Tier C সিদ্ধান্ত voice-এ approval নয়।</p>
-    <p><input id="voice-key-input" name="adiba-voice-provider-key"
+    <p><label class="sr-only" for="voice-key-input">ElevenLabs API key</label><input id="voice-key-input" name="adiba-voice-provider-key"
       type="password" autocomplete="new-password" data-1p-ignore
       data-lpignore="true" data-bwignore data-form-type="other"
       autocapitalize="off" autocorrect="off" spellcheck="false"
@@ -9359,7 +9360,7 @@ function watcherCardHtml(D){
   const topicBlock=watcherState.topic
     ?`<p class="small">ফোনে <b>ntfy</b> app install করে এই topic
         subscribe করুন বস (কারো সঙ্গে share নয়):</p>
-      <p><input id="watcher-ntfy-topic" readonly
+      <p><label class="sr-only" for="watcher-ntfy-topic">ntfy topic</label><input id="watcher-ntfy-topic" readonly
         value="${esc(watcherState.topic)}" aria-label="ntfy topic"
         style="${inp}"></p>
       <p style="display:flex;gap:8px;flex-wrap:wrap">
@@ -9375,7 +9376,7 @@ function watcherCardHtml(D){
       <b>Workers Scripts Edit</b> + <b>Workers KV Storage Edit</b>,
       শুধু নিজের account। Token সরাসরি VPS secure file-এ (600)
       যাবে, Cloudflare-এ যাচাইয়ের পর; এখানে দেখানো/store হয় না।</p>
-    <p><input id="watcher-cf-input" name="adiba-watcher-cf-token"
+    <p><label class="sr-only" for="watcher-cf-input">Cloudflare scoped API token</label><input id="watcher-cf-input" name="adiba-watcher-cf-token"
       type="password" autocomplete="new-password" data-1p-ignore
       data-lpignore="true" data-bwignore data-form-type="other"
       autocapitalize="off" autocorrect="off" spellcheck="false"
@@ -10974,6 +10975,7 @@ function pageBrain(D){
   return head+`
   <div class="brain-toolbar card">
     <div class="search brain-search">${icon("search")}
+      <label class="sr-only" for="brain-search">Search brain notes</label>
       <input id="brain-search" type="search" placeholder="Search notes, tags, text…"
         value="${esc(brainState.search)}" aria-label="Search brain notes">
     </div>
@@ -13272,6 +13274,46 @@ function scheduleRefetch(){
    data নেই) false, caller তখনই refetch করে। Seq dedup:
    একই/পুরনো seq আবার apply নয়। */
 let lastChgSeq=0;
+/* Lag fix (Junait 2026-12-07 18:51): chg delta আগে প্রতি event-এ
+   সরাসরি render() ডাকত — refetch-এর 3s min-gap bypass করে
+   event storm-এ সেকেন্ডে বহুবার পুরো shell HTML build +
+   template parse + region swap (main thread long-task, scroll/
+   click lag)। এখন leading+trailing coalesce: idle-র পর প্রথম
+   delta সঙ্গে সঙ্গে render, তারপর DELTA_RENDER_MIN_GAP_MS-এর
+   মধ্যে যত delta-ই আসুক একটাই trailing render (data state
+   সঙ্গে সঙ্গে patch হয়, হারায় না)। Hidden tab-এ render নয়
+   (pendingRender, visible ফিরলেই render+resync), scroll
+   চলাকালীন loadData-র মতোই defer (সর্বোচ্চ 1.5s)। */
+const DELTA_RENDER_MIN_GAP_MS=500;
+let lastDeltaRenderAt=0, deltaRenderTimer=null, deltaRenderFirstAt=0;
+function deltaRenderWaitMs(now,lastAt){
+  return lastAt?Math.max(0,DELTA_RENDER_MIN_GAP_MS-(now-lastAt)):0; }
+function scheduleDeltaRender(){
+  if(typeof document!=="undefined"&&document.hidden){
+    pendingRender=true; return; }
+  const now=Date.now();
+  const wait=deltaRenderWaitMs(now,lastDeltaRenderAt);
+  const scrolling=typeof scrollRenderDecision==="function"
+    &&scrollRenderDecision(now,lastScrollAt,deltaRenderFirstAt)==="defer";
+  if(!wait&&!scrolling&&!deltaRenderTimer){
+    lastDeltaRenderAt=now; deltaRenderFirstAt=0; render(); return; }
+  if(!deltaRenderFirstAt) deltaRenderFirstAt=now;
+  if(deltaRenderTimer||typeof setTimeout==="undefined") return;
+  deltaRenderTimer=setTimeout(()=>{
+    deltaRenderTimer=null;
+    if(typeof document!=="undefined"&&document.hidden){
+      pendingRender=true; deltaRenderFirstAt=0; return; }
+    if(typeof scrollRenderDecision==="function"
+        &&scrollRenderDecision(Date.now(),lastScrollAt,
+          deltaRenderFirstAt)==="defer"){
+      deltaRenderTimer=setTimeout(()=>{
+        deltaRenderTimer=null; deltaRenderFirstAt=0;
+        lastDeltaRenderAt=Date.now(); render(); },200);
+      return; }
+    deltaRenderFirstAt=0;
+    lastDeltaRenderAt=Date.now(); render();
+  },Math.max(wait,scrolling?200:1));
+}
 function applyChgDelta(d){
   if(!d||d.type!=="chg"||!d.seq||d.seq<=lastChgSeq) return false;
   lastChgSeq=d.seq;
@@ -13282,7 +13324,7 @@ function applyChgDelta(d){
     &&(!t.tenant_id||!d.tenant||t.tenant_id===d.tenant));
   if(d.op==="DELETE"){
     if(i<0) return true;
-    tasks.splice(i,1); render(); return true; }
+    tasks.splice(i,1); scheduleDeltaRender(); return true; }
   if(i<0||!d.row||typeof d.row!=="object") return false;
   /* Payload row-এর field নামের সঙ্গে মিলিয়ে শুধু জানা field patch;
      derived field (list_key ইত্যাদি) পুরনোই থাকে, refetch-এ ঠিক হবে। */
@@ -13291,7 +13333,7 @@ function applyChgDelta(d){
    "device","gate","priority","progress_pct","updated_at",
    "completed_at","blocked_at"].forEach(k=>{
     if(d.row[k]!==undefined) t[k]=d.row[k]; });
-  render(); return true;
+  scheduleDeltaRender(); return true;
 }
 function startSSE(){
   if(sse) sse.close();
@@ -15690,6 +15732,7 @@ function devComposerHtml(){
         aria-label="Close composer">${icon("x")}</button>
     </header>
     <div class="dev-chips" role="group" aria-label="Comment type">${chips}</div>
+    <label class="sr-only" for="dev-composer-body">Your comment for Adiba</label>
     <textarea id="dev-composer-body" class="dev-textarea" rows="5"
       maxlength="4000" aria-label="Your comment for Adiba"
       placeholder="Say exactly what should change here — edit, new section, motion, text, anything. Bengali or English.">${esc(devState.draft)}</textarea>
@@ -16129,7 +16172,7 @@ if(typeof module!=="undefined" && module.exports){
     mentorStageFrontierKey,mentorStageWireFraction,
     mentorStageReady,MENTOR_STAGE_PHOTOS,
     dailyAnalyticsData,dailyAnalyticsHtml,
-    scrollRenderDecision,
+    scrollRenderDecision,deltaRenderWaitMs,
     devIsOwner,devToggleHtml,devStatusInfo,devReceiptText,
     devBuildPayload,devComposerHtml,devPanelHtml,
     devPanelItemHtml,devState,DEV_KINDS,

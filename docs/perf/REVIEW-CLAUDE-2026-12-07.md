@@ -269,3 +269,31 @@ Tests:
 - `superfast`, `kanban_flip` and `number_motion` now use the new render-line literal. The ordering they guard is unchanged.
 - JS suite 101/105; the 4 failures are the known missing-asset tests.
 - ui_audit: 0 issues.
+
+## Round 18: "dashboard got slower?" Measured; sync regression restored
+
+Alex reported that the dashboard felt slower after these edits. All four versions were benchmarked with one harness (500-task mock, min bundles served the way app.py serves them):
+
+| | before PR #4 (a6d909a) | live main (9190037) | PR #6 head |
+|---|---|---|---|
+| route switch p50 / p90 | 48 / 77–87 ms | 33 / 50–53 ms | 29–32 / 46–61 ms |
+| kanban / home re-render | 69–76 / 50–64 ms | 25–28 / 36–38 ms | 28–35 / 31–36 ms |
+| timeline scroll main-thread task | 1.5–1.7 s | 0.63 s | 0.32–0.46 s |
+| cold load median (8 runs) | — | 317–368 ms | 327–351 ms (noise) |
+| FCP | — | 48 ms | 56–60 ms (+~10 ms, fixed bg layer) |
+
+On this harness, the frontend on main is faster than before the review loop. If the live site feels slower, the cause is outside this harness. Candidates:
+- Backend/payload latency, which is not mocked here.
+- The sync commit below.
+
+**Regression found:** `ebb1be0` (server→repo push-sync, "dashboard lag delta-render coalesce") kept the JS, but silently dropped several merged frontend fixes and tests:
+- `.tl-more` pager CSS.
+- The timeline status column, back to 90px (clipping).
+- Mobile tap targets.
+- The `.ov-edge` overlap fix.
+- The ui_audit `.sr-only` skip.
+- Seven tests: `home_fold_lazy`, `intl_fmt_cache`, `kanban_column_paging`, `kpis_memo`, `parked_reason_index`, `timeline_paging`, `verify_deploy_min`.
+
+All of these are restored in PR #6 by merging main and resolving the conflicts. The delta-render coalesce itself is kept.
+
+**For the dev agent:** the push-sync appears to commit a server copy that lags behind main for some files. This is the AGENTS.md "two-way sync" path. Please make it rebase-only, so it never deletes files that only main has.
