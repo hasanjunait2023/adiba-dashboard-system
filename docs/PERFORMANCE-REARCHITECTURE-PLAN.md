@@ -276,6 +276,63 @@ Reconnect: Last-Event-ID → hub replays seq gap; gap > retention → slice snap
 
 ---
 
+### 6.7 Always-live system: continuous ingestion (সারাক্ষণ data ঢুকছে)
+
+Dashboard 24/7 live: agent-রা প্রতিনিয়ত task/event লিখছে, trading data (journal,
+positions, signals, backtest result) অবিরাম ঢুকছে। তাই design-এর মূল নীতি হলো
+**write path কখনো read path-কে ধীর করবে না, আর deploy বা restart-এ কোনো
+downtime থাকবে না।**
+
+> **Safety:** এখানে শুধু **বিদ্যমান data দেখানো আর জমা রাখার** infrastructure।
+> নতুন broker/account connection, order পাঠানো, risk/mandate বদল এই plan-এর
+> বাইরে (`AGENTS.md`), Demo Gate LOCKED থাকবে।
+
+**Write / ingestion path**
+- High-rate source (device_metrics, trading journal/position snapshot, automation
+  event): row-by-row INSERT না করে **batch** (`COPY` বা multi-row INSERT,
+  50–500ms window)। Ingest endpoint **idempotent**: `(source, source_event_id)`
+  unique key দিয়ে duplicate বাদ।
+- Time-series data (metrics, tick/position snapshot, equity curve): monthly বা
+  daily partition + BRIN। **TimescaleDB** (hypertable, compression,
+  continuous aggregate) ADR-এ বিকল্প হিসেবে বিবেচনা করো। শর্ত: RLS আর backup
+  tooling-এর সাথে compatibility আগে প্রমাণ করতে হবে।
+- Hot/cold: সাম্প্রতিক 30–90 দিন hot partition-এ। পুরোনো data compressed বা
+  archive partition-এ যাবে, তবে query তখনও চলবে। কোনো data মোছার আগে Alex-এর
+  approval লাগবে।
+- **Backpressure:** ingest queue (Postgres-backed `background_jobs`/outbox বা
+  Valkey stream) পূর্ণ হলে 429 + retry-after ফেরত দেবে। DB-কে কখনো overload
+  হতে দেবে না।
+- Write transaction ছোট রাখো। Rollup update হবে trigger-এ (O(1) upsert) বা
+  async worker-এ, request-এর ভেতরে aggregation নয়।
+
+**Realtime fan-out (event-এর ঝড়েও UI smooth)**
+- Hub প্রতি tenant event **coalesce** করবে (16–50ms window, একই key-র একাধিক
+  update থেকে শুধু শেষটা)।
+- Slow client-এর queue ভরে গেলে তাকে `resync` event পাঠিয়ে drop করবে, যাতে
+  অন্যরা আটকে না যায় (বর্তমান `queue.Queue(maxsize=100)`-এর আচরণ যাচাই করো)।
+- Client delta-গুলো জমিয়ে **প্রতি `requestAnimationFrame`-এ একবার** store-এ
+  apply করবে। Background tab-এ শুধু জমাবে, render করবে না।
+- High-frequency number (price, PnL, CPU) DOM-এ সরাসরি `textContent` update
+  (signal/ref) হবে, component re-render নয়। Sparkline/chart canvas-এ আঁকা হবে।
+
+**Zero-downtime operation**
+- Blue-green deploy (`deploy/bluegreen_deploy.sh`) + graceful drain: পুরোনো
+  instance SSE client-দের `retry` পাঠিয়ে বন্ধ হবে। নতুন instance-এ
+  `Last-Event-ID` দিয়ে replay হবে, ফলে একটা event-ও হারাবে না।
+- Static-only deploy-এ restart হবে না (আজকের নীতি বজায়)।
+- Online schema change: expand → migrate → contract pattern। বড় table-এ
+  `NOT VALID` constraint + পরে `VALIDATE`, `CONCURRENTLY` index।
+- HA: streaming replica + automated failover (Patroni বা managed) Phase 5-এ।
+  তার আগে WAL shipping/PITR (আগে থেকেই আছে) প্রতি মাসে restore drill।
+- SLO + alert: API p95, SSE connected clients, event lag (write → SSE emit),
+  ingest queue depth, replication lag, partition creation ahead (ভবিষ্যতের
+  partition আগে থেকে তৈরি আছে কিনা)। Grafana/Alertmanager আগে থেকেই আছে।
+
+**Exit (load test):** sustained 2,000 writes/s + 500 events/s fan-out চলাকালীন
+UI INP p75 < 100ms, read API p95 < 50ms, event lag p95 < 300ms।
+
+---
+
 ## 7. Phased Roadmap
 
 প্রতিটা phase শেষে: budget table আপডেট, parity matrix আপডেট, rollback test।
@@ -308,7 +365,10 @@ Reconnect: Last-Event-ID → hub replays seq gap; gap > retention → slice snap
   মেনে; `office.js`/three শুধু office route-এ।
 - 1.7 পুরোনো source-text JS test-গুলো যেগুলো ভাঙবে, সেগুলো behavior test-এ
   রূপান্তর (assertion-এর উদ্দেশ্য বজায় রেখে)।
-- **Exit:** INP p75 < 200ms, scroll long task নেই, before/after report।
+- 1.8 Section 12-এর frontend mismatch fix (FE1–FE12)। প্রতিটা fix-এর সাথে
+  `tests/e2e/ui_audit.js`-এ regression check যোগ করতে হবে।
+- **Exit:** INP p75 < 200ms, scroll long task নেই, ui_audit-এ 0টা page error
+  আর 0টা floating-layer collision, before/after report।
 
 ### Phase 2 — Data layer & DB (২–৩ সপ্তাহ)
 - 2.1 `change_log` outbox + seq + trigger (append-only migration pair)।
@@ -316,6 +376,7 @@ Reconnect: Last-Event-ID → hub replays seq gap; gap > retention → slice snap
 - 2.3 Per-route `/api/v2/*` slice endpoint + keyset pagination।
 - 2.4 Section 6.1–6.5 (index, RLS wrap, denormalize, rollup, tuning)।
 - 2.5 Partitioning (6.3) — table প্রতি আলাদা PR, backfill + verify।
+- 2.6 Continuous ingestion + coalescing + zero-downtime (6.7)।
 - **Exit:** 10M-row staging-এ API p95 < 50ms miss / < 10ms hit; DB p95 < 20ms।
 
 ### Phase 3 — Go gateway & realtime hub (২–৩ সপ্তাহ)
@@ -374,12 +435,51 @@ Reconnect: Last-Event-ID → hub replays seq gap; gap > retention → slice snap
 | Two-stack complexity দীর্ঘস্থায়ী | Phase exit criteria + port tracker; প্রতি phase-এ পুরোনো অংশ বন্ধ |
 | Safety boundary | কোনো trading/Demo/order/risk code স্পর্শ নয়; এমন কিছু দরকার হলে থেমে Alex-কে জিজ্ঞাসা |
 
+## 12. Frontend Mismatch Audit (2026-12-07) — findings + correction
+
+**কীভাবে পাওয়া গেছে:**
+- (ক) বিদ্যমান 92টা JS test চালানো হয়েছে।
+- (খ) static scan: `tests/e2e/fe_static_scan.py`।
+- (গ) Chromium-এ আসল render: `tests/e2e/ui_audit.js`। 500 task-এর mock
+  payload দিয়ে 35টা route × desktop 1440 / tablet 820 / mobile 390 viewport।
+
+Mock data আর binary asset (avatar, glb, webp; repo-তে থাকে না) না থাকায়
+কিছু ফল environment-এর কারণে হতে পারে। তাই প্রতিটা finding agent আসল
+staging data দিয়ে **আবার যাচাই করবে** (Protocol step 1)।
+
+| ID | সমস্যা (প্রমাণ) | Correction |
+|---|---|---|
+| **FE1** | **Floating layer collision:** mobile home-এ decision slide card, "Call Adiba" pill, presence bubble আর "Not on call" pill একে অপরের উপর পড়ে। Slide-এর Approve/Ack button চাপা পড়ে, bottom nav ঢেকে যায়। Desktop-এ "Call Adiba" pill sidebar nav item ঢেকে দেয়, আর decision slide Live overview panel-এর stats ঢেকে দেয়। | একটা **floating layer manager** বানাও: bottom-right stack। Slot-গুলো ক্রমানুসারে সাজানো থাকবে (toast > decision slide > call pill > presence), একটার উপর আরেকটা বসবে না। Mobile-এ bottom nav-এর উপরে safe-area offset। z-index token scale ব্যবহার করো (FE5)। |
+| **FE2** | **Overview panel খুললে desktop-এ horizontal clip:** 1440px-এ topbar-এর "Reconnecting" pill, filter row ("All wor…") আর kanban-এর তৃতীয় column ("Re…") কেটে যায়। | Main column-এ `min-width:0` + container query। Topbar overflow হলে item "More" menu-তে যাবে, filter row-এ horizontal scroll + fade। Kanban-এর নিজস্ব horizontal scroller থাকবে, column-এর ন্যূনতম প্রস্থ ঠিক করা। |
+| **FE3** | **Kanban column-এর description header-এর নিচে ঢাকা পড়ে** ("queue — age: under 1h…" উপরের অংশ কাটা)। ui_audit-এ kanban-এ 5টা clipped text। | Sticky header-এর height অনুযায়ী `scroll-padding`/offset, অথবা description header-এর ভেতরে নেওয়া। Clipped text-এ ellipsis + title/tooltip। |
+| **FE4** | **Brain page crash:** `TypeError: Cannot read properties of undefined (reading 'filter')`, প্রতিটা viewport-এ। API response-এর shape আশা অনুযায়ী না হলে page ভেঙে যায়। | API response runtime-validate করো (নতুন stack-এ zod বা TS type guard)। প্রতিটা route-এ **error boundary** থাকবে: ভুল data এলে শুধু সেই card-এ "data unavailable" দেখাবে, পুরো page ভাঙবে না। সব `x.filter`-এ `(x||[])` guard। |
+| **FE5** | **z-index বিশৃঙ্খলা:** 33টা আলাদা মান (1…9990), 45টা `!important`, 95টা selector ≥4 বার নতুন করে define (যেমন `.topbar .search` 15 বার, `.grid.kpis` 14 বার) — override যুদ্ধ। | Layer token: `--z-base/raised/sticky/overlay/modal/toast/max`। Duplicate selector এক জায়গায় আনা। নতুন stack-এ CSS Modules দিয়ে প্রতিটা component-এর CSS আলাদা। |
+| **FE6** | **Design token mismatch:** `--accent`, `--border`, `--surface`, `--text`, `--glow` কোথাও define করা নেই। প্রতিটা জায়গায় আলাদা fallback (accent কোথাও `#1e6fd9`, কোথাও `#2563eb`, কোথাও `#7c5cff`) = একই "accent" তিন রঙে। `var(--surface)` আর `var(--text)` fallback-ছাড়া = invalid value। 857টা hardcoded hex (303টা আলাদা) + 522টা `rgba()`। | Theme token এক জায়গায় define করো (black/dark/light theme প্রতিটার জন্য)। Undefined var-এর ব্যবহার বন্ধ। Hardcoded রঙ token-এ আনো। Stylelint rule: `no-unknown-custom-properties`, রঙ শুধু token দিয়ে। |
+| **FE7** | **Breakpoint অসামঞ্জস্য:** 14টা আলাদা breakpoint (380…1560)। একই 760px-এর query 81 বার `(max-width:760px)` আর 14 বার `(max-width:760px)` (space-ছাড়া) আকারে, সাথে `min-width:761px`। | 4–5টা token breakpoint (যেমন sm 480 / md 768 / lg 1024 / xl 1280 / 2xl 1536) + component-level **container query**। |
+| **FE8** | **Typography:** 88টা আলাদা font-size। একটা `font-family:Geist` fallback-ছাড়া (Geist load না হলে serif দেখাবে)। Mentor heading-এ serif display font, বাকি সব sans; design intent কিনা নিশ্চিত নয়। | Type scale token (৬–৮টা ধাপ)। প্রতিটা font stack-এ fallback। Serif heading কি ইচ্ছাকৃত? Alex-এর কাছে design review। |
+| **FE9** | **ছবি load না হলে fallback নেই:** avatar asset না পেলে browser-এর broken-image icon আর alt text card-এর উপর দেখা যায় (header, bubble, team card)। | `onerror` হলে initials/monogram avatar। Asset preload check। CI-তে ASSETS-MANIFEST অনুযায়ী asset থাকার smoke test। |
+| **FE10** | **Mobile tap target ছোট:** mentor-discovery-তে 17টা button বা link 32px-এর কম, kanban-এ 2টা। Topbar chip row-এর শেষ chip কাটা, আর scroll করা যায় এমন কোনো ইঙ্গিত নেই। | ন্যূনতম 44×44 hit area (padding বা pseudo-element দিয়ে)। Horizontal chip row-এ edge fade + scroll-snap। |
+| **FE11** | **Count/badge অসামঞ্জস্য (যাচাই করতে হবে):** bell-এ "99+" কিন্তু sidebar-এর Needs Action-এ "94+"। Mama Queue badge খালি pill হিসেবে দেখায়। Header-এ "Updated —" অথচ data load হয়ে গেছে। | সব count একটাই selector থেকে আসবে (single source of truth, `test_dashboard_count_truth` বাড়াও)। Count 0 বা না থাকলে badge লুকাও। Header-এর timestamp `generated_at` থেকে। |
+| **FE12** | **Render cost (মাপা):** একবার render-এ home 96ms (7.2k DOM node), kanban 86ms (8.6k), mobile kanban 124ms, org 74ms, timeline 59ms (8k)। এগুলো শুধু template তৈরির সময়, layout/paint আলাদা। প্রতিটা SSE refetch-এ এটা পুরোটা আবার হয় (F1)। | F1 fix (শুধু বদলানো region update) + virtualization (F6)। লক্ষ্য: প্রতি update < 16ms, DOM < 1,500 node/route। |
+| **FE13** | **Accessibility/markup:** 145টা `<button>`-এ `type` নেই। Template-এ 199টা inline `style=`। | `type="button"` default। Inline style সরিয়ে class/token ব্যবহার (CSP-ও কঠোর করা যাবে)। |
+| **FE14** | **Test hygiene:** 92টার মধ্যে 4টা JS test fail করে, কারণ binary asset (`mentor-01.webp`, `ceo-cabin-desk.glb`, `adiba-presence-poster.webp` …) repo-তে নেই। Test hermetic নয়। | Asset না থাকলে `ASSETS-MANIFEST.json` দেখে asset-check skip করবে (আলাদা "assets present" smoke test, যা শুধু server-এ চলবে)। Source-text regex test ধীরে ধীরে behavior/E2E test দিয়ে প্রতিস্থাপন। |
+
+**Frontend QA gate (প্রতিটা UI PR-এ):**
+- `node tests/e2e/ui_audit.js api <out>`: page error 0, document horizontal
+  overflow 0, floating collision 0, ছোট tap target সীমার মধ্যে।
+- Screenshot visual diff (desktop/tablet/mobile × dark/light theme)।
+- Lighthouse a11y ≥ 95, axe-core-এ serious বা critical violation 0টা।
+
+---
+
 ## 10. Deliverables Checklist (agent প্রতিটা tick করবে)
 - [ ] `docs/perf/FINDINGS-RECONCILED.md`
 - [ ] `docs/perf/DECISIONS.md` (ADR)
 - [ ] `docs/perf/FEATURE-PARITY.md`
 - [ ] `docs/perf/BASELINE.md` + প্রতি phase-এর `RESULTS-PHASE-N.md`
 - [ ] `docs/perf/QUERY-PLANS.md`
+- [ ] FE1–FE14 fixed + `tests/e2e/ui_audit.js` CI gate
+- [ ] Ingestion load test (6.7 exit) pass
 - [ ] CI restored + perf budgets enforced
 - [ ] Phase 1–5 exit criteria met
 - [ ] `AGENTS.md` updated (নতুন stack, coupling rule) — Alex approval সহ
