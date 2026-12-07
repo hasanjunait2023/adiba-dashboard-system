@@ -218,3 +218,33 @@ overflow, 0 clipped, 0 empty, **0 small taps** (from ~50 at loop start).
 Tests: `tests/test_attention_paging.js` (page boundary, critical >
 page size, step/collapse, page wiring, click handler). JS suite 100/104;
 the 4 failures are the known missing-binary-asset tests (O2).
+
+## Round 16 (R32): scroll smoothness, root causes of stop-start scrolling
+
+Alex reported that scrolling still stutters. Measured in headless Chromium on the 500-task mock, with a realistic wheel pattern of 6 bursts × 8 notches and 220ms pauses. Three causes were found:
+
+1. **`html.is-scrolling` toggle** (old F4 / animation pause). The class was added to `<html>` on scroll start and removed 150ms after scroll stop, so it flipped on every wheel pause. Each flip triggered a full-document style recalc through `html.is-scrolling *`, which costs about 8ms with 5k nodes. Each flip also switched backdrop-filter on and off for every card, forcing a layer re-raster. In practice the old fix *caused* the stop-start feel. **Removed.** All infinite animations are opacity/transform only, so they run on the compositor and need no pause. The scroll listener now only stores the `lastScrollAt` timestamp, which the background-render deferral still uses.
+2. **Five document-level `wheel` listeners with `{passive:false}`** (brain/org/kanban zoom plus two task-flow listeners). These make the compositor wait for the main thread on every wheel event across the whole page. They are now **element-scoped** through the `wheelZoom(sel, handler)` helper. Elements are bound on registration, in a microtask after every `render()`, and on `pointerover`; binding is idempotent per element and selector. The task-flow chunk receives the helper via `routeChunkDeps`. The gesture-block hash was updated with a documented reason.
+3. **GPU work on every scroll frame:**
+   - `background-attachment:fixed` on body in six theme rules. In Chrome this forces main-thread scrolling, which is worst on mobile where the document scrolls. The same gradient now lives on a fixed `body::before` layer (`background:inherit`), rasterized once.
+   - `backdrop-filter` blur on `.card`, `.kcard`, `.kcol`, sticky kanban heads, org nodes, `.md-rank` and `.learn-band-icon`. These scroll over an already-smooth gradient, so the blur was invisible but recomputed every frame. Removed.
+   - Fixed/sticky chrome over scrolling content: `.topbar`, `.bottom-nav`, `.decision-slide`, `.decision-pill` and `.pa-pill`. The `.pa-pill` also had an infinite opacity glow, so its blur recomputed even when idle. Their backgrounds were already 82–94% opaque. Blur was removed and opacity raised to 95–97%.
+
+| 500-task mock, same wheel script | before | after |
+|---|---|---|
+| main-thread task time during scroll (home / alerts / timeline / chain) | 711 / 671 / 854 / 692 ms | 390 / 386 / 494 / 141 ms |
+| style recalc during scroll | 130–258 ms | 23–76 ms |
+| compositor DROPPED frames (alerts / timeline / chain) | 5–6 / 5–10 / 2–4 | 0–1 / 0 / 0 |
+| wheel → scroll wall time for the same script (home) | ~3.8 s (blocked on JS) | ~3.3 s |
+| visual diff, 6 configs (desktop/mobile, dark/light/black) | n/a | mean \|Δ\| < 0.5/255, 0 px Δ>24 |
+
+Functional checks:
+- Org and brain wheel zoom still work, including after a same-route re-render.
+- An ordinary wheel over the page scrolls `main`.
+- No page errors.
+
+Tests:
+- New `tests/test_scroll_smoothness.js`. It guards against document-level non-passive wheel or touch listeners, any `is-scrolling` toggle, and missing fixed-bg/blur overrides in both stylesheets. It also checks wheel binding behaviour.
+- `test_dashboard_home_redesign`, `test_perf_phase1` and `test_dashboard_code_split` were updated to pin the new guarantees.
+- JS suite 101/105; the 4 failures are the known missing-binary-asset tests (O2).
+- ui_audit: 105 runs, all clean.

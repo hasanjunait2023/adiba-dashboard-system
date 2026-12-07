@@ -6058,8 +6058,6 @@ html[data-mode="light"] .rmv-toggle{
 .home-below{content-visibility:auto;contain-intrinsic-size:auto 640px}
 .home-visuals .card{min-height:190px}
 .grid.kpis .kpi{min-height:118px}
-html.is-scrolling *,html.is-scrolling *::before,
-html.is-scrolling *::after{animation-play-state:paused!important}
 @media (max-width:760px){
   .home-hero{padding:16px;min-height:0}
   .home-hero-text h1{font-size:1.5rem}
@@ -6752,15 +6750,7 @@ main.page-home .needs-card .att-btn{min-height:32px;
 .dev-panel .dev-step.done{color:var(--pill-device-fg)}
 
 /* ===== Perf Phase 1 (2026-12-07) ===== */
-/* F4: scroll চলাকালে backdrop blur বন্ধ — প্রতি frame
-   re-composite নয়; থামলেই আগের glass ফিরে আসে। */
-html.is-scrolling .card,html.is-scrolling .kcard,
-html.is-scrolling .shell,html.is-scrolling aside.side,
-html.is-scrolling .topbar,html.is-scrolling .bottom-nav,
-html.is-scrolling .decision-slide,html.is-scrolling .chat-panel,
-html.is-scrolling .overview-panel{
-  backdrop-filter:none!important;
-  -webkit-backdrop-filter:none!important}
+/* F4 (scroll-time blur toggle) superseded by R32 — see end of file. */
 /* F6: লম্বা list row offscreen layout/paint skip। */
 .timeline-row,.audit-row,.chain-row,.task-row{
   content-visibility:auto;contain-intrinsic-size:auto 56px}
@@ -6794,3 +6784,39 @@ html.is-scrolling .overview-panel{
 @media (max-width:760px),(pointer:coarse){
   .tf-zoom button{min-width:44px;min-height:44px}
   .office-licence-link{display:inline-flex;align-items:center;min-height:44px}}
+
+/* ===== Scroll smoothness R32 (review loop) =====
+   1) background-attachment:fixed => Chrome পুরো page scroll main
+      thread-এ চালায় (compositor scroll বন্ধ, প্রতি frame background
+      repaint) — mobile-এ document scroll করে বলে সবচেয়ে খারাপ। এখন
+      একই gradient একটা fixed ::before layer-এ: একবার raster, scroll-এ
+      শুধু composite। দেখতে হুবহু এক (viewport-sized, fixed)।
+   2) Scroll content-এর ভেতরের glass (.card/.kcard/.kcol/sticky kanban
+      head/org node) backdrop blur প্রতি frame নতুন করে হিসাব হত — card
+      নড়লে তার পেছনের pixel বদলায়। পেছনে আগে থেকেই blur করা মসৃণ
+      shell/gradient, তাই blur চোখে প্রায় অদৃশ্য; বাদ দিলে GPU কাজ
+      card-সংখ্যা অনুযায়ী কমে। Fixed chrome (topbar/side/bottom-nav/
+      panel/toast) glass অটুট। */
+body{background-attachment:scroll!important}
+body::before{content:"";position:fixed;inset:0;z-index:-1;
+  pointer-events:none;background:inherit;
+  background-attachment:scroll!important}
+.card,.kcard,.kcol,.kanban>.kcol>h3,.mama-board>.kcol>h3,
+.org-agent,.org-cluster,.org-section-head,.md-rank,.learn-band-icon{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+/* 3) Fixed/sticky chrome (topbar, bottom-nav, decision slide/pill,
+   presence pill) নড়তে থাকা content-এর উপরে বসে — backdrop blur প্রতি
+   scroll frame-এ নতুন করে হিসাব হত (pa-pill-এ infinite opacity glow
+   থাকায় idle-এও প্রতি frame)। Background আগেই 82–94% opaque, তাই
+   blur প্রায় অদৃশ্য ছিল; blur বাদ দিয়ে opacity 94–96% — নিচের
+   content-এর ধারালো ছায়া দেখা যায় না, look একই। */
+.topbar,.bottom-nav,.decision-slide,.decision-pill,.pa-pill{
+  backdrop-filter:none!important;-webkit-backdrop-filter:none!important}
+@media (min-width:761px){
+  .topbar{background:color-mix(in srgb,var(--surface-card) 95%,transparent)}}
+@media (max-width:760px){
+  .topbar{background:color-mix(in srgb,var(--surface-card,#0b2a5b) 95%,transparent)}
+  .bottom-nav{background:color-mix(in srgb,var(--surface-card,#0b2a5b) 96%,transparent)}}
+html[data-theme="black"][data-mode="dark"] .topbar{background:rgba(18,19,23,.96)}
+html[data-theme="black"][data-mode="dark"] .bottom-nav{background:rgba(16,17,20,.97)}
+.pa-pill{background:rgba(8,14,24,.93)}

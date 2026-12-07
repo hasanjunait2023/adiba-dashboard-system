@@ -20,7 +20,10 @@ assert(js.includes("Array.isArray(next.nodes)"), "brain normalize");
 assert(js.includes("next.counts.excluded={}"), "brain excluded guard");
 assert(js.includes("Array.isArray(D.nodes)?D.nodes:[]"), "brain guard");
 // F4/F6 css
-assert(css.includes("html.is-scrolling .card"), "scroll blur off");
+/* F4 superseded by R32: scroll-content blur is off permanently
+   (no scroll-time toggle). */
+assert(/\.card,\.kcard,\.kcol,[^{]*\{\s*backdrop-filter:none!important/.test(css),
+  "scroll-content blur off");
 assert(css.includes(".timeline-row"), "content-visibility rows");
 // FE6 tokens + FE1 floating offset
 assert(css.includes("--accent:#2563eb"), "accent token");

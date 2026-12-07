@@ -745,6 +745,43 @@ function icon(name){
   if(!ICON_CACHE[name]) ICON_CACHE[name]=`<span class="ic-svg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name]||""}</svg></span>`;
   return ICON_CACHE[name];
 }
+/* Scroll smoothness (review loop R32): document-level
+   wheel listener {passive:false} থাকলে browser প্রতিটা wheel event-এ
+   main thread-এর উত্তরের জন্য অপেক্ষা করে — compositor scroll
+   blocked, তাই পুরো page-এর scroll আটকে আটকে চলে (JS busy থাকলে
+   আরও বেশি)। এখন non-passive listener শুধু zoom canvas element-এ
+   (org/kanban/brain/task-flow viewport) লাগে; বাকি সব scroll
+   compositor-এ, JS-এর অপেক্ষা ছাড়া। Bind হয় register-এ, প্রতি
+   render-এর পরে (microtask) আর pointerover-এ (wheel-এর আগে আসে)। */
+const WHEEL_ZOOMS=[], wheelZoomBound=new WeakMap();
+let wheelZoomSel="";
+function bindWheelZoomAt(el,sel,handler){
+  let set=wheelZoomBound.get(el);
+  if(!set){ set=new Set(); wheelZoomBound.set(el,set); }
+  if(set.has(sel)) return;
+  set.add(sel);
+  el.addEventListener("wheel",handler,{passive:false});
+}
+function bindWheelZooms(root){
+  if(!wheelZoomSel||!root||!root.querySelectorAll) return;
+  for(const el of root.querySelectorAll(wheelZoomSel))
+    for(const [sel,handler] of WHEEL_ZOOMS)
+      if(el.matches(sel)) bindWheelZoomAt(el,sel,handler);
+}
+function wheelZoom(sel,handler){
+  WHEEL_ZOOMS.push([sel,handler]);
+  wheelZoomSel=WHEEL_ZOOMS.map(z=>z[0]).join(",");
+  if(typeof document!=="undefined") bindWheelZooms(document);
+}
+if(typeof document!=="undefined")
+  document.addEventListener("pointerover",e=>{
+    const t=e.target;
+    if(!wheelZoomSel||!t||!t.closest) return;
+    for(const [sel,handler] of WHEEL_ZOOMS){
+      const el=t.closest(sel);
+      if(el) bindWheelZoomAt(el,sel,handler);
+    }
+  },{passive:true});
 
 /* Character avatars (Alex, 2026-12-05): every agent/team has a face,
    not initials. Deterministic SVG characters — known people/teams get
@@ -3649,7 +3686,7 @@ function doneColumnHtml(board,items){
     </div>`;
 }
 if(typeof module!=="undefined" && module.exports){
-  module.exports={fmtWith,intlFmt,pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
+  module.exports={wheelZoom,bindWheelZooms,fmtWith,intlFmt,pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
     dailyReportText,mentorIdForSpace,isMentorSpaceKey,spaceKeyForMentorId,mentorDisplayLabel,displaySpaceName,displayTeamName,displayOwnerName,displayChatAgentName,displayChatThreadName,spaceKind,groupedSpaces,countBy,STATUS_META,OPEN_STATUSES,
     isStaleTask,isNoPickupTask,pickupFlag,isSpawnLessTask,spawnFlag,boardTruth,boardTruthCard,decisionAge,fmtAge,attentionQueue,snoozedAttention,
     acknowledgedAttention,
@@ -11038,13 +11075,13 @@ function brainInitEvents(){
   };
   document.addEventListener("pointerup",end);
   document.addEventListener("pointercancel",end);
-  document.addEventListener("wheel",e=>{
+  wheelZoom(".brain-viewport",e=>{
     const vp=e.target.closest&&e.target.closest(".brain-viewport");
     if(!vp||e.target.closest(".brain-detail")) return;
     e.preventDefault();
     const r=vp.getBoundingClientRect();
     brainZoomAt(e.clientX-r.left,e.clientY-r.top,e.deltaY<0?1.12:1/1.12);
-  },{passive:false});
+  });
   document.addEventListener("keydown",e=>{
     if(e.target&&e.target.id==="evidence-q"&&e.key==="Enter"){
       evidenceState.q=e.target.value;
@@ -11141,7 +11178,7 @@ function routeChunkDeps(){
   return {esc,icon,isReadOnlyView,quickDispatchHtml,
     routeChunkGateHtml,readOnlyGuard,render,toast,loadData,
     emptyState,fmtDate,fmtStopwatch,stopwatchHtml,STATUS_META,
-    ACTIVE_STATUSES,num,state,parseRoute,ago,avatar}; }
+    ACTIVE_STATUSES,num,state,parseRoute,ago,avatar,wheelZoom}; }
 function chunkImplFn(key,name){
   return function(){
     const impl=routeChunkImpl[key];
@@ -11933,6 +11970,7 @@ function mobileAppHead(route,D,k,badges,curAgent){
 }
 let inlineStyleWorks=null;
 function render(){
+  queueMicrotask(()=>bindWheelZooms(document));
   // A foreground paint already consumes the latest live state.
   if(scrollDeferTimer!==null){
     clearTimeout(scrollDeferTimer); scrollDeferTimer=null;
@@ -13306,13 +13344,14 @@ if(typeof window!=="undefined"){
      main scroll-এর পর class অনুপস্থিত)। Capture-phase document
      listener main + window দুটোই ধরে। Passive, layout পড়ে না।
      lastScrollAt background render defer-এও লাগে (নিচে)। */
-  let scrollPauseTimer=null;
+  /* R32: আগে এখানে <html>-এ is-scrolling class toggle হত — scroll
+     শুরু/থামা (wheel-এর প্রতিটা 150ms বিরতি) প্রতিবার পুরো document
+     style recalc (`html.is-scrolling *`) + card backdrop on/off-এ
+     layer re-raster = দৃশ্যমান হোঁচট। Animation সব compositor-only
+     (opacity/transform), আর scroll-content-এর blur স্থায়ীভাবে বাদ,
+     তাই toggle-এর দরকার নেই; শুধু background-render defer timestamp। */
   document.addEventListener("scroll",()=>{
     lastScrollAt=Date.now();
-    document.documentElement.classList.add("is-scrolling");
-    clearTimeout(scrollPauseTimer);
-    scrollPauseTimer=setTimeout(()=>
-      document.documentElement.classList.remove("is-scrolling"),150);
   },{passive:true,capture:true});
   window.__adibaConn=()=>state.conn; // proof/monitoring hook
 }
@@ -13413,14 +13452,14 @@ function init(){
   };
   document.addEventListener("pointerup",orgPointerEnd);
   document.addEventListener("pointercancel",orgPointerEnd);
-  document.addEventListener("wheel",e=>{
+  wheelZoom(".org-viewport",e=>{
     const vp=e.target.closest&&e.target.closest(".org-viewport");
     if(!vp||e.target.closest(".org-detail-panel")) return;
     e.preventDefault();
     const r=vp.getBoundingClientRect();
     orgZoomAt(e.clientX-r.left,e.clientY-r.top,
       e.deltaY<0?1.12:1/1.12);
-  },{passive:false});
+  });
   document.addEventListener("keydown",e=>{
     const vp=e.target.closest&&e.target.closest(".org-viewport");
     if(!vp) return;
@@ -13481,14 +13520,14 @@ function init(){
   };
   document.addEventListener("pointerup",kanbanPointerEnd);
   document.addEventListener("pointercancel",kanbanPointerEnd);
-  document.addEventListener("wheel",e=>{
+  wheelZoom(".kanban-viewport",e=>{
     const vp=e.target.closest&&e.target.closest(".kanban-viewport");
     if(!vp) return;
     e.preventDefault();
     const r=vp.getBoundingClientRect();
     kanbanZoomAt(e.clientX-r.left,e.clientY-r.top,
       e.deltaY<0?1.12:1/1.12);
-  },{passive:false});
+  });
   document.addEventListener("keydown",e=>{
     const vp=e.target.closest&&e.target.closest(".kanban-viewport");
     if(!vp) return;
