@@ -141,3 +141,13 @@ CDP CPU profile of 10 kanban re-renders (500 tasks, desktop):
 **Measured (same mock, desktop):** DOM 8,566 → **3,950** (−54%). Kanban re-render went from 85–160ms to **68–93ms**. Browser click test: 40 → 120 → (re-render keeps 120) → 166 → collapse to 40, focus kept, 0 page errors. `tests/test_kanban_column_paging.js` added.
 
 Remaining cost is the shell innerHTML on route change (~45ms). The next step is to extend region swap to route changes (swap main + sub + nav `aria-current` only).
+
+## Loop round 9: route-change region swap evaluated; avatar sprite bug fixed
+
+| # | Finding | Fix |
+|---|---|---|
+| R18 | **Bug: blank avatars after a live update.** Same-route region swap kept the old avatar `<defs>` sprite outside `.shell`. An avatar first seen in an SSE update (new team or agent) referenced a def that did not exist. Chromium repro on main: inject a live task with a new team, then 2 dangling `<use href="#av-…">`. | The sprite is marked `data-avatar-sprite` and synced during region swap. Note that `:scope>` never matches on a DocumentFragment, so the lookup goes through `children`. After the fix: 0 dangling. Guard test: `tests/test_avatar_sprite_swap.js`. |
+
+**Rejected experiment: region swap on route change.** A DOM diff shows the sidebar and topbar are route-independent except for nav `aria-current`, so this was feasible. Measured three times each over a 30-switch route sequence: p50 was **52–61ms with swap versus 46–51ms with full innerHTML**. On a route change main always differs, so the template parse plus `outerHTML` comparisons cost more than they save. (An earlier "faster" reading came from the sprite bug skipping avatar rendering.) Reverted. Route change stays on the full path. The remaining lever for O1 is per-page DOM size (paging/virtualization) plus the React v2 routes.
+
+ui_audit (35 routes × 3 viewports): 0 page errors, 0 overflow, 0 empty. JS 95/99 (the 4 failures are O2).

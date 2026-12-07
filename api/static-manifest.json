@@ -1,17 +1,17 @@
 {
  "dashboard.js": {
   "min_file": "dashboard.min.js",
-  "source_sha256": "5a124983d80ca7da720e8bf50f67473bb1389eee6a7c5703caf373a0dddf6e58",
-  "min_sha256": "e18c8d523b2163e8d15715a403a61eca170ac872fff1b0252f27deebccc24384",
+  "source_sha256": "d9812455f52ea9809d803d6596addde036566188e6827563b06e7713f429fbc4",
+  "min_sha256": "9b2ee299ee37f48bd604f297e75020bd694a13e771d5d20f4b2720ceb1d7aed3",
   "source": {
-   "raw": 863533,
-   "gzip": 250143,
-   "brotli": 196273
+   "raw": 864194,
+   "gzip": 250366,
+   "brotli": 196381
   },
   "min": {
-   "raw": 614102,
-   "gzip": 178451,
-   "brotli": 142468
+   "raw": 614304,
+   "gzip": 178555,
+   "brotli": 142488
   },
   "budget_br": 150000,
   "budget_pass": true

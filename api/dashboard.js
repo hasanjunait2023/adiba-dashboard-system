@@ -12019,7 +12019,7 @@ function render(){
   const savedWin={x:window.scrollX,y:window.scrollY};
   const kanbanFlip=captureKanbanFlip(sameRoute);
   const sprite=AVATAR_SPRITE.size
-    ?`<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${[...AVATAR_SPRITE.values()].join("")}</defs></svg>`:"";
+    ?`<svg data-avatar-sprite width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${[...AVATAR_SPRITE.values()].join("")}</defs></svg>`:"";
   captureNumberSnapshot();
   /* Perf Phase 1 (F1): same-route live update-এ পুরো shell
      innerHTML নয় — sidebar/topbar/bottom-nav DOM বেঁচে থাকে
@@ -12093,6 +12093,16 @@ function render(){
           if(bellBtn) bellBtn.appendChild(newBell); }
         const stamp=appEl.querySelector("[data-generated-at]");
         if(stamp) stamp.textContent=fmtDate(D.generated_at);
+        /* Avatar sprite sync (bug: region swap-এ নতুন avatar-এর
+           <defs> বসত না, SSE-তে নতুন agent এলে ছবি ফাঁকা)। */
+        /* :scope DocumentFragment-এ match করে না — children খুঁজি। */
+        const spriteOf=root=>[...root.children]
+          .find(c=>c.matches("svg[data-avatar-sprite]"))||null;
+        const oldSp=spriteOf(appEl), newSp=spriteOf(frag);
+        if(oldSp&&newSp){
+          if(oldSp.outerHTML!==newSp.outerHTML) oldSp.replaceWith(newSp); }
+        else if(oldSp) oldSp.remove();
+        else if(newSp) appEl.prepend(newSp);
         regionSwapped=true;
       }
     }catch(e){ regionSwapped=false; }
