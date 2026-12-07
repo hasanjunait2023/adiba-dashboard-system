@@ -69,6 +69,7 @@ const state = {
     catch(e){ return "compact"; } })(),
   doneVisible:{}, /* Done recent-10 expansion, per board/filter/tenant */
   kcolVisible:{},
+  attVisible:{},
   timelineVisible:0, /* Timeline latest-N paging (perf O1) */ /* Kanban non-done column paging (perf O1), per column/filter */
   /* Kanban mode (Alex 2026-12-06; DB sync 0057): normal large
      canvas is default; interactive is the n8n/Organization-Tree
@@ -3653,6 +3654,7 @@ if(typeof module!=="undefined" && module.exports){
     isStaleTask,isNoPickupTask,pickupFlag,isSpawnLessTask,spawnFlag,boardTruth,boardTruthCard,decisionAge,fmtAge,attentionQueue,snoozedAttention,
     acknowledgedAttention,
     mentorGateFor,teamNameOf,attentionRow,pageSettings,pageAlerts,
+    attentionListHtml,attentionVisibleCount,nextAttentionVisible,
     hourlyNewTasks,hourlyNewTasksCard,hourlyLabel,pageHome,homeAnalytics,
     kpiAnalyticsHtml,statusFunnelHtml,flowHealthHtml,teamThroughputRows,teamThroughputHtml,hourlyPeakData,hourlyPeakHtml,mentorAnalyticsRows,mentorProgressHtml,
     utilizationKpiHeadlineHtml,WIP_CAP_TRANSITIONAL,WIP_CAP_TARGET,
@@ -3871,6 +3873,42 @@ function attentionRow(it){
     ${it.ageMs!=null?` · age ${fmtAge(it.ageMs)}`:""}${it.dueAt?` · due ${fmtDate(it.dueAt)}`:""}</div>
     <div class="att-actions">${actions}</div>
     </div></div>`;
+}
+/* Needs Action paging (Claude review loop R30): Alerts page একসাথে
+   195 row × 2-3 icon button = main-এ 4.1k node। প্রথম 40টা দেখানো
+   হয়, কিন্তু critical কখনো লুকানো হয় না (queue severity-first, তাই
+   critical সবসময় prefix)। বাকিগুলো "Show more" দিয়ে +80 করে। */
+const ATT_PAGE_SIZE=40;
+function attentionVisibleCount(items,requested){
+  const total=items.length;
+  let crit=0; while(crit<total&&items[crit].severity==="critical") crit++;
+  return Math.min(total,Math.max(ATT_PAGE_SIZE,crit,num(requested)||0));
+}
+function nextAttentionVisible(current,total){
+  const shown=Math.max(ATT_PAGE_SIZE,num(current)||ATT_PAGE_SIZE);
+  return shown>=num(total)?ATT_PAGE_SIZE
+    :Math.min(num(total),shown+ATT_PAGE_SIZE*2);
+}
+function attentionListHtml(items,key){
+  const total=items.length;
+  const visible=attentionVisibleCount(items,state.attVisible[key]);
+  const rows=items.slice(0,visible).map(attentionRow).join("");
+  if(total<=ATT_PAGE_SIZE) return rows;
+  const remaining=total-visible;
+  const label=remaining?`Show ${Math.min(ATT_PAGE_SIZE*2,remaining)} more`:"Show less";
+  const detail=remaining?`${remaining} hidden`:`first ${ATT_PAGE_SIZE} only`;
+  const id=`att-list-${key}`;
+  return `<div class="att-list" id="${id}">${rows}</div>
+    <div class="done-more att-more">
+      <div class="done-more-meta" aria-live="polite">Showing ${visible} of ${total} · severity first</div>
+      <button type="button" class="done-more-btn" data-att-more="${esc(key)}"
+        data-att-total="${total}" data-att-shown="${visible}"
+        aria-expanded="${!remaining}" aria-controls="${id}"
+        aria-label="${label} items, ${detail}. Showing ${visible} of ${total}">
+        <span>${label}</span><span class="done-more-older">${detail}</span>
+        ${icon(remaining?"chevronDown":"chevronUp")}
+      </button>
+    </div>`;
 }
 function attentionCounts(q){
   const c={critical:0,high:0,medium:0};
@@ -8814,19 +8852,19 @@ function pageAlerts(D, now){
     <span class="pill sev-critical">${c.critical} critical</span>
     <span class="pill sev-high">${c.high} high</span>
     <span class="pill sev-medium">${c.medium} medium</span></p>
-    ${q.map(attentionRow).join("")}`
+    ${attentionListHtml(q,"queue")}`
     :emptyState(""+icon("party")+" Nothing needs action",
       "Nothing needs action right now.")}
   </div>
   ${snoozed.length?`<div class="card needs-card" style="margin-top:16px">
     <h2>${icon("clock")} Snoozed <span class="hint">(${snoozed.length})
     hidden until the snooze expires, then back in the queue automatically</span></h2>
-    ${snoozed.map(attentionRow).join("")}</div>`:""}
+    ${attentionListHtml(snoozed,"snoozed")}</div>`:""}
   ${acked.length?`<div class="card needs-card" style="margin-top:16px">
     <h2>${icon("check")} Acknowledged <span class="hint">(${acked.length})
     seen by Alex — out of the active count, back with Undo ack if needed;
     the underlying work still has to be resolved by its owner</span></h2>
-    ${acked.map(attentionRow).join("")}</div>`:""}`;
+    ${attentionListHtml(acked,"acked")}</div>`:""}`;
 }
 function pageAudit(D){
   return `<h1>${icon("receipt")} Audit Log</h1>
@@ -11281,7 +11319,7 @@ function pageOffice(D){
   Agent (read-only) get desks on the island — a desk shows
   “awaiting connection” until that agent is actually connected.
   3D engine: Three.js r160, vendored locally (MIT licence,
-  <a href="/THREE-LICENSE.txt" target="_blank" rel="noopener">licence text</a>);
+  <a class="office-licence-link" href="/THREE-LICENSE.txt" target="_blank" rel="noopener">licence text</a>);
   all models are procedural, built in code.</p>`;
 }
 
@@ -13868,6 +13906,19 @@ function init(){
       render();
       const b=document.querySelector("[data-tl-more]");
       if(b) b.focus({preventScroll:true});
+      return; }
+    const attMore=e.target.closest("[data-att-more]");
+    if(attMore){ e.preventDefault(); e.stopPropagation();
+      const key=attMore.dataset.attMore;
+      const collapsing=num(attMore.dataset.attShown)>=num(attMore.dataset.attTotal);
+      state.attVisible[key]=nextAttentionVisible(
+        attMore.dataset.attShown,attMore.dataset.attTotal);
+      render();
+      const nextBtn=[...document.querySelectorAll("[data-att-more]")]
+        .find(btn=>btn.dataset.attMore===key);
+      if(nextBtn){ nextBtn.focus({preventScroll:true});
+        if(collapsing) nextBtn.scrollIntoView(
+          {block:"nearest",behavior:reducedMotion?"auto":"smooth"}); }
       return; }
     const kcolMore=e.target.closest("[data-kcol-more]");
     if(kcolMore){ e.preventDefault(); e.stopPropagation();

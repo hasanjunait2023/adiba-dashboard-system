@@ -6789,3 +6789,8 @@ html.is-scrolling .overview-panel{
 @media (max-width:760px){
   body:has(.pa-root:not([hidden])) .ov-edge{
     top:50%;bottom:auto;transform:translateY(-50%)}}
+/* Last mobile small taps (review loop R31): task-flow zoom −/+ were
+   30px wide, Office licence link was a 16px-high inline text link. */
+@media (max-width:760px),(pointer:coarse){
+  .tf-zoom button{min-width:44px;min-height:44px}
+  .office-licence-link{display:inline-flex;align-items:center;min-height:44px}}

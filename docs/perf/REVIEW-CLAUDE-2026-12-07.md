@@ -193,3 +193,28 @@ ui_audit: 0 errors, 0 overflow, 0 empty, 0 clipped. 3 small taps remain on mobil
 | # | Finding | Fix |
 |---|---|---|
 | R29 | Home "Running now" (a table of every running task) sits in a `<details>` fold that is **closed by default**, yet its body was always in the DOM: 2,608 hidden nodes parsed and styled on every Home render. | Closed `running` and `chain` folds render an empty `data-fold-lazy` body. Opening the fold (the toggle handler) calls `render()`, and the body comes from `state.homeFoldOpen`. Small strip folds stay eager, because existing tests rely on their content. The summary count is unchanged. Home default DOM went from **6,363 to 3,666**. Browser: open → 84 rows, re-render keeps them open, close then re-render → lazy again, 0 errors. `tests/test_home_fold_lazy.js`. |
+
+## Round 15 (R30–R31) — Alerts paging + last mobile tap targets
+
+**R30 Needs Action (Alerts) page paging.** `pageAlerts` rendered every
+queue row (500-task mock: 195 rows × 2–3 icon buttons → main 4,157 nodes).
+New `attentionListHtml(items,key)`: first `ATT_PAGE_SIZE`=40 rows, then
+"Show N more" (+80) / "Show less", per-list state `state.attVisible`
+(queue / snoozed / acked). **Critical rows are never hidden**: the queue is
+severity-first, so the visible count is at least the critical prefix.
+Heading counts stay the full total. Focus stays on the pager after a click.
+
+| Alerts (500-task mock, 90 critical) | before | after |
+|---|---|---|
+| main DOM nodes | 4,157 | 1,541 |
+| same-route re-render (ms, x10) | 32–48 | 16–41 (median ~21) |
+| ui_audit desktop DOM | — | 3,089 |
+
+**R31 last 3 mobile small taps.** Task-flow canvas zoom −/+ (30×44) and
+the Office "licence text" inline link (75×16) → 44px min on
+`max-width:760px` / `pointer:coarse`. ui_audit is now 0 errors, 0
+overflow, 0 clipped, 0 empty, **0 small taps** (from ~50 at loop start).
+
+Tests: `tests/test_attention_paging.js` (page boundary, critical >
+page size, step/collapse, page wiring, click handler). JS suite 100/104;
+the 4 failures are the known missing-binary-asset tests (O2).
