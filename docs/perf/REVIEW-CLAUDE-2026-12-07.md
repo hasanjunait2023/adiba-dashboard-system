@@ -103,3 +103,18 @@ ui_audit: 0 errors, 0 overflow, 0 empty pages. Route-change render: kanban 112ms
 | # | Item |
 |---|---|
 | **O16** | **AGENTS.md says the verify-deploy pipeline "re-runs the secret scan and tests". In reality `verify_deploy.py` runs only secret scan + `compileall` + `node --check`; the unit/E2E suite never gates a deploy.** Recommend adding a fast test gate (python unittest discover + node tests, with asset-dependent tests skipped via manifest, see O2) before sync, or correcting AGENTS.md. Restoring CI (O3) also helps. |
+
+## Loop round 6 (main a6d909a: SSE refetch 3s min-gap, preferences TTL/ETag cache)
+
+### Reviewed OK
+- `refetchWaitMs` has no starvation: the gap is anchored to the last refetch, so a 100ms event storm produces 21 refetches per 60s (previously 60), and the trailing refetch always fires.
+- Dashboard and preferences responses use `private, no-cache` with an ETag. `no-cache` forces revalidation, so after a user switch on the same browser the ETag changes and the request returns 200. The other JSON endpoints keep `no-store`.
+
+### Fixed (PR #4)
+| # | Finding | Fix |
+|---|---|---|
+| R14 | **Preferences cache race reverted a user's choice.** If a GET (old data) was in flight when the user's own POST succeeded and invalidated the cache, that stale response repopulated the cache for 20s. Because `pending` had already been cleared, the next sync applied the old server value, so the UI flipped back. `invalidate` also didn't drop the shared in-flight promise, so the next read received the stale body directly. | Generation counter: a response writes the cache only if no invalidation happened since its request started. `invalidate` also detaches the in-flight promise. A regression test fails on the old code (`'stale' !== 'fresh'`). |
+| R15 | `test_sara_polling.js`: if the async block never settled, node exited 0 silently, which counted as a false PASS. | An exit hook fails the test unless PASS was reached. |
+
+### Measured
+JS 92/96 (the 4 asset failures are O2), with test_static_minify, verify_deploy_min, sara_polling and web_v2_serve all OK. The min bundle was rebuilt with the pinned esbuild.

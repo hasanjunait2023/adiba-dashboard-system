@@ -5554,8 +5554,13 @@ async function densityPushToServer(v){
    নিজের POST সফল হলে cache invalidate (stale মানে revert নয়)। */
 let preferenceRead=null, preferenceCache=null;
 let preferenceCacheAt=0, preferenceEtag=null, prefResyncTimer=null;
+/* Review loop: generation guard — own POST invalidate করার সময়
+   পুরনো GET in-flight থাকলে সেটা stale data cache-এ লিখত, আর
+   pending clear হয়ে যাওয়ায় পরের sync user-এর বাছাই revert করত। */
+let preferenceGen=0;
 const PREF_CACHE_TTL_MS=20000, PREF_FORCE_MIN_GAP_MS=3000;
 function invalidatePreferencesCache(){
+  preferenceGen++; preferenceRead=null;
   preferenceCache=null; preferenceCacheAt=0; preferenceEtag=null; }
 function schedulePrefResync(wait){
   if(prefResyncTimer) return;
@@ -5573,19 +5578,25 @@ function readPreferences(force){
   if(preferenceCache&&age<ttl){
     if(force) schedulePrefResync(ttl-age);
     return Promise.resolve(preferenceCache); }
-  const opts=preferenceEtag&&preferenceCache
+  const gen=preferenceGen, cached=preferenceCache;
+  const opts=preferenceEtag&&cached
     ?{headers:{"If-None-Match":preferenceEtag}}:{};
-  preferenceRead=fetch("/api/v1/preferences",opts)
+  const req=fetch("/api/v1/preferences",opts)
     .then(async response=>{
-      if(response.status===304&&preferenceCache){
-        preferenceCacheAt=Date.now(); return preferenceCache; }
+      if(response.status===304&&cached){
+        if(gen===preferenceGen) preferenceCacheAt=Date.now();
+        return cached; }
       if(!response.ok) throw new Error("preferences "+response.status);
-      try{ preferenceEtag=response.headers.get("ETag"); }catch(e){}
+      let etag=null;
+      try{ etag=response.headers.get("ETag"); }catch(e){}
       const data=await response.json();
-      preferenceCache=data; preferenceCacheAt=Date.now();
+      if(gen===preferenceGen){
+        preferenceEtag=etag; preferenceCache=data;
+        preferenceCacheAt=Date.now(); }
       return data;
-    }).finally(()=>{ preferenceRead=null; });
-  return preferenceRead;
+    }).finally(()=>{ if(preferenceRead===req) preferenceRead=null; });
+  preferenceRead=req;
+  return req;
 }
 async function densitySyncFromServer(force){
   if(typeof fetch==="undefined"||densitySyncState.syncing) return;
