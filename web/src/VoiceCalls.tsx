@@ -20,7 +20,7 @@ export function VoiceCalls() {
   useEffect(() => { load(); }, []);
   return <main className="main">
     <h1>Voice Calls</h1>
-    <p className="muted">Recent voice calls with Adiba — read-only list. Answering, declining and call decisions stay in the <a href="/?ui=v1">current dashboard</a> call overlay. Tenant view: <span className="pill">{tenantView()}</span></p>
+    <p className="muted">Recent voice calls with Adiba — read-only list. Answering, declining and call decisions stay in the <a href="/?ui=v1">current dashboard</a> call overlay. Owner view (data not tenant-scoped): <span className="pill">owner view · {tenantView()}</span></p>
     <div className="board-toolbar">
       <button className="btn" onClick={load}>Refresh</button>
       {calls ? <span className="small muted">{calls.length} calls</span> : null}

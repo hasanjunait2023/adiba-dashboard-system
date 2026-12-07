@@ -96,7 +96,7 @@ export function NextMoves() {
       <p className="muted">{mentor
         ? "15 verified-ready mentor project plans, always ready — dispatch one or several together. Verified-ready means the plan, gate and roadmap state are checked; it does not claim a validated or profitable strategy."
         : "15 researched next moves, always ready — dispatch one, or tick it on call with Adiba. A completed move is replaced from the research pool."}
-        {" "}Tenant view: <span className="pill">{tenantView()}</span></p>
+        {" "}Owner view (data not tenant-scoped): <span className="pill">owner view · {tenantView()}</span></p>
       <div className="board-toolbar" role="tablist" aria-label="Next moves scope">
         <button role="tab" aria-selected={!mentor}
           className={`btn${mentor ? "" : " on"}`}
