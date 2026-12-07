@@ -3716,7 +3716,7 @@ function doneColumnHtml(board,items){
     </div>`;
 }
 if(typeof module!=="undefined" && module.exports){
-  module.exports={avatarUse,flushAvatarSprite,AVATAR_SPRITE,wheelZoom,bindWheelZooms,fmtWith,intlFmt,pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
+  module.exports={regionUnchanged,markDirtyRegions,avatarUse,flushAvatarSprite,AVATAR_SPRITE,wheelZoom,bindWheelZooms,fmtWith,intlFmt,pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
     dailyReportText,mentorIdForSpace,isMentorSpaceKey,spaceKeyForMentorId,mentorDisplayLabel,displaySpaceName,displayTeamName,displayOwnerName,displayChatAgentName,displayChatThreadName,spaceKind,groupedSpaces,countBy,STATUS_META,OPEN_STATUSES,
     isStaleTask,isNoPickupTask,pickupFlag,isSpawnLessTask,spawnFlag,boardTruth,boardTruthCard,decisionAge,fmtAge,attentionQueue,snoozedAttention,
     acknowledgedAttention,
@@ -6259,13 +6259,16 @@ function pageTimeline(D){
     const e=t.completed_at?new Date(t.completed_at).getTime():end;
     /* Clock skew guard: ভবিষ্যতের created_at-এ left>100 হয়ে
        width negative হতো — bar track-এর ভেতরেই থাকে। */
-    const left=Math.min(98.5,Math.max(0,(s-start)/span*100)),
-      width=Math.max(1.5,(e-s)/span*100);
+    /* R34: 0.01% (sub-pixel) precision — full-float positions from
+       Date.now() made the HTML differ on every render, so the live
+       update could never keep the unchanged Timeline DOM. */
+    const left=+Math.min(98.5,Math.max(0,(s-start)/span*100)).toFixed(2),
+      width=+Math.max(1.5,(e-s)/span*100).toFixed(2);
     const color=(STATUS_META[t.status]||{}).color||"#9aa3b2";
     return `<div class="timeline-row">
       <div><a href="#" data-task="${esc(t.task_key)}"><b>${esc(t.title)}</b></a>
         <div class="small muted">${esc(displayTeamName(teamNameOf(t)))}</div></div>
-      <div class="tl-track"><div class="tl-bar" style="left:${left}%;width:${Math.min(width,100-left)}%;background:${color}"></div></div>
+      <div class="tl-track"><div class="tl-bar" style="left:${left}%;width:${+Math.min(width,100-left).toFixed(2)}%;background:${color}"></div></div>
       <div>${statusPill(t.status)}<div>${stopwatchHtml(t)}</div></div></div>`;}).join("")}
   <p class="small muted">Start ${fmtDate(new Date(start).toISOString())} → now</p></div>`;
 }
@@ -12001,6 +12004,66 @@ function mobileAppHead(route,D,k,badges,curAgent){
   </section>`;
 }
 let inlineStyleWorks=null;
+/* R34 — region swap compared the new HTML with the LIVE region's
+   outerHTML. Post-render code (layoutApply data-layout-*,
+   labelTableCells data-label, number motion, update fx …) always
+   mutates the live DOM, so the compare never matched: every SSE/live
+   update replaced the whole <main> even with identical data — full
+   style recalc + layout of 1–3k nodes (15–34ms) and scroll restore.
+   Now each inserted region remembers its PRISTINE serialization
+   (as rendered, before mutation); a region is kept when the new
+   render serializes identically. Unknown (never recorded) region →
+   old live compare, i.e. previous behaviour. */
+const PRISTINE_HTML=new WeakMap();
+const PRISTINE_SELS=["main","aside.sub",".overview-panel",".chat-panel",
+  ".decision-slide",".decision-pill",".bottom-nav","aside.side .cnt",
+  ".topbar .n-badge"];
+function pristineOf(el,isMain){
+  if(!isMain) return el.outerHTML;
+  const top=el.querySelector(".topbar");
+  const h=el.outerHTML;
+  return top?h.replace(top.outerHTML,""):h; }
+/* Any change made to a region OUTSIDE render (a handler disabling a
+   button, lazy fill, tween, details toggle …) marks it dirty: a dirty
+   region is always replaced, exactly as before R34. Render's own
+   mutations are discarded at the end of render. Stopwatch ticks are
+   self-maintained from attributes, so they don't count. */
+const DIRTY_REGIONS=new WeakSet();
+const REGION_SEL=PRISTINE_SELS.join(",");
+let regionObserver=null;
+function markDirtyRegions(recs){
+  for(const r of recs){
+    let n=r.target;
+    if(n&&n.nodeType!==1) n=n.parentElement;
+    if(!n||!n.closest||n.closest("[data-stopwatch-start]")) continue;
+    for(let e=n.closest(REGION_SEL);e;
+        e=e.parentElement&&e.parentElement.closest(REGION_SEL))
+      DIRTY_REGIONS.add(e); } }
+function watchRegions(appEl){
+  if(regionObserver||typeof MutationObserver==="undefined") return;
+  regionObserver=new MutationObserver(markDirtyRegions);
+  regionObserver.observe(appEl,{subtree:true,childList:true,
+    attributes:true,characterData:true}); }
+function regionUnchanged(oldEl,newEl,extraSame){
+  const isMain=newEl.tagName==="MAIN";
+  const next=pristineOf(newEl,isMain);
+  if(extraSame!==false&&!DIRTY_REGIONS.has(oldEl)){
+    const prev=PRISTINE_HTML.has(oldEl)?PRISTINE_HTML.get(oldEl)
+      :pristineOf(oldEl,isMain);
+    if(prev===next) return true; }
+  PRISTINE_HTML.set(newEl,next);
+  return false; }
+/* layoutApply is not idempotent (control bar, archive box, reset bar
+   are inserted each call), so a kept <main> must also have the same
+   layout inputs; then layoutApply is skipped for it. */
+const MAIN_LAYOUT_SIG=new WeakMap();
+function mainLayoutSig(route){
+  return JSON.stringify(layoutRoutePrefs(route))+"|"+layoutIsDesktop()
+    +"|"+(devState.on?1:0); }
+function recordPristineRegions(root){
+  for(const sel of PRISTINE_SELS)
+    for(const el of root.querySelectorAll(sel))
+      PRISTINE_HTML.set(el,pristineOf(el,el.tagName==="MAIN")); }
 function render(){
   queueMicrotask(()=>bindWheelZooms(document));
   // A foreground paint already consumes the latest live state.
@@ -12206,7 +12269,9 @@ function render(){
      Route বদল/modal/nav অবস্থা বদলালে আগের full পথ। */
   const appEl=document.getElementById("app");
   const oldShell=appEl.querySelector(".shell");
-  let regionSwapped=false;
+  let regionSwapped=false, mainKept=false;
+  watchRegions(appEl);
+  if(regionObserver) markDirtyRegions(regionObserver.takeRecords());
   if(sameRoute&&oldShell&&!state.modalTask&&!state.navOpen){
     try{
       const tpl=document.createElement("template");
@@ -12226,8 +12291,7 @@ function render(){
           const oldEl=appEl.querySelector(sel);
           const newEl=frag.querySelector(sel);
           if(oldEl&&newEl){
-            if(oldEl.outerHTML!==newEl.outerHTML)
-              oldEl.replaceWith(newEl);
+            if(!regionUnchanged(oldEl,newEl)) oldEl.replaceWith(newEl);
           }else if(oldEl&&!newEl){ oldEl.remove(); }
           else if(!oldEl&&newEl){
             const anchor=appEl.querySelector(".bottom-nav");
@@ -12237,12 +12301,18 @@ function render(){
            bell state বাঁচে), বাকি main content নতুন। */
         const oldMain=appEl.querySelector("main");
         const newMain=frag.querySelector("main");
+        const newTop=newMain&&newMain.querySelector(".topbar");
         if(oldMain&&newMain){
           const oldTop=oldMain.querySelector(".topbar");
-          const newTop=newMain.querySelector(".topbar");
-          if(oldTop&&newTop) newTop.replaceWith(oldTop);
-          if(oldMain.outerHTML!==newMain.outerHTML)
+          /* R34: pristine compare skips the topbar (the live topbar
+             is always kept; bell badge is patched below). */
+          const sameLayout=route.page!=="office"
+            &&MAIN_LAYOUT_SIG.get(oldMain)===mainLayoutSig(route);
+          if(regionUnchanged(oldMain,newMain,sameLayout)) mainKept=true;
+          else{
+            if(oldTop&&newTop) newTop.replaceWith(oldTop);
             oldMain.replaceWith(newMain);
+          }
         }
         swapRegion("aside.sub");
         swapRegion(".overview-panel");
@@ -12255,15 +12325,15 @@ function render(){
         const newCnts=frag.querySelectorAll("aside.side .cnt");
         if(oldCnts.length===newCnts.length)
           oldCnts.forEach((el,i)=>{
-            if(el.outerHTML!==newCnts[i].outerHTML)
+            if(!regionUnchanged(el,newCnts[i]))
               el.replaceWith(newCnts[i]); });
         const oldBn=appEl.querySelector(".bottom-nav");
         const newBn=frag.querySelector(".bottom-nav");
-        if(oldBn&&newBn&&oldBn.outerHTML!==newBn.outerHTML)
+        if(oldBn&&newBn&&!regionUnchanged(oldBn,newBn))
           oldBn.replaceWith(newBn);
         const oldBell=appEl.querySelector(".topbar .n-badge");
-        const newBell=frag.querySelector(".topbar .n-badge");
-        if(oldBell&&newBell&&oldBell.outerHTML!==newBell.outerHTML)
+        const newBell=newTop&&newTop.querySelector(".n-badge");
+        if(oldBell&&newBell&&!regionUnchanged(oldBell,newBell))
           oldBell.replaceWith(newBell);
         else if(oldBell&&!newBell) oldBell.remove();
         else if(!oldBell&&newBell){
@@ -12276,11 +12346,16 @@ function render(){
     }catch(e){ regionSwapped=false; }
   }
   if(!regionSwapped) appEl.innerHTML=html;
+  /* R34: pristine snapshot before post-render code (layoutApply,
+     labelTableCells, number motion …) mutates the live regions. */
+  if(!regionSwapped) recordPristineRegions(appEl);
   /* Layout minimize/drag (Alex 2026-12-06 22:56): saved
      order/minimize paint-এর আগেই synchronous বসে — SSE
      re-render-এ flicker/scroll jump নয়। */
-  layoutApply(route);
+  if(!mainKept) layoutApply(route);
   devApply(route);
+  if(!mainKept){ const m=document.querySelector("main");
+    if(m) MAIN_LAYOUT_SIG.set(m,mainLayoutSig(route)); }
   labelTableCells(document);
   lastRenderedChatPanel=panelHtml?state.chatPanel:null;
   for(const s of savedScroll){
@@ -12343,6 +12418,8 @@ function render(){
   brainAfterRender();
   officeAfterRender();
   playKanbanFlip(kanbanFlip);
+  /* R34: render's own mutations never mark a region dirty. */
+  if(regionObserver) regionObserver.takeRecords();
 }
 /* Kanban live-move (Alex 2026-12-05 ~15:45; bird-flight ~17:00):
    a card whose status column changes on an SSE update must be SEEN

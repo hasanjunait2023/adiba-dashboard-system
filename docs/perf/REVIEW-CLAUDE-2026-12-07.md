@@ -297,3 +297,43 @@ On this harness, the frontend on main is faster than before the review loop. If 
 All of these are restored in PR #6 by merging main and resolving the conflicts. The delta-render coalesce itself is kept.
 
 **For the dev agent:** the push-sync appears to commit a server copy that lags behind main for some files. This is the AGENTS.md "two-way sync" path. Please make it rebase-only, so it never deletes files that only main has.
+
+## Round 19 (R34): live update no longer rebuilds an unchanged page + bell badge bug
+
+**Rejected idea first.** I tried an icon `<use>` sprite for the learning page's 341 inline icons. Chrome clones a `<use>` shadow tree anyway, so 25-sample medians showed no gain (alerts was slightly worse). I reverted it and did not ship it.
+
+**Root cause found by phase timing inside `render()`.** After a same-route render, the scroll-restore step cost 15–34 ms. Writing `scrollTop` forced a full layout because the whole `<main>` had just been replaced.
+
+The region-swap compared the new HTML with the **live** region's `outerHTML`. Post-render code always mutates the live DOM:
+- `layoutApply` sets `data-layout-*` and inserts control bars.
+- `labelTableCells` sets `data-label`.
+- Number motion and update fx also change it.
+
+So the compare never matched. On every route, every SSE update replaced `<main>` even when the data was identical. That meant a full style recalc plus layout of 1–3k nodes.
+
+**Fix:**
+- Each inserted region remembers its *pristine* serialization (as rendered, before mutation), and the comparison uses that.
+- A `MutationObserver` marks a region dirty on any change made outside render: a handler disabling a button, lazy fill, tween, details toggle. A dirty region is always replaced, exactly as before. Stopwatch ticks are ignored because they rebuild themselves from their attributes.
+- `layoutApply` is not idempotent. For a kept `<main>` it is skipped only when its inputs (route prefs, desktop, dev mode) are unchanged. Office always gets a fresh `<main>`.
+- Timeline bar `left`/`width` came from `Date.now()` at full float precision, so the HTML changed every millisecond. They are now rounded to 0.01% (sub-pixel).
+
+**Bug fixed on the way:** the bell badge was read from the fragment after `<main>` had already moved out of it. As a result, every live update **removed the "99+" alert badge**. The screenshot diff against main shows exactly that badge as the only pixel difference.
+
+Re-render (render() + layout, 25-sample median, 500-task mock):
+
+| route | main 313b586 | R34 |
+|---|---|---|
+| learning | 33–39 ms | 13 ms |
+| home | 40–41 ms | 15–16 ms |
+| kanban | 29–32 ms | 16–21 ms |
+| alerts | 15–18 ms | 10–15 ms |
+| timeline | 17–26 ms | 14 ms |
+
+Checks:
+- A real data change (task title) shows up on kanban, timeline, home and alerts.
+- Layout minimize/restore toggles without duplicate controls.
+- A handler-mutated button is reset on the next render.
+- Page errors: 0.
+- ui_audit: 0 issues.
+- JS suite 102/106; the 4 failures are the known missing-asset tests.
+- New test: `tests/test_region_keep.js`.
