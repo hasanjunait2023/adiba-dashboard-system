@@ -29,3 +29,25 @@ the docs and diff, ran all JS tests, `py_compile`, `go test`, and
 - `py_compile` passes for all of `api/*.py`.
 - JS suite: 88/92 pass. The 4 failures are O2.
 - No trading, Demo, order, or risk code touched. No secrets in the diff.
+
+## Loop round 2 (main 9804371: phase2 change_log/slices/indexes, phase5 minify, web kanban)
+
+### Fixed on PR #3
+| # | Finding | Fix |
+|---|---|---|
+| R4 | `/web-v2` React bundle went out uncompressed (230,654B raw). | mtime-keyed in-memory br/gzip cache: gzip is 71,601B. Covered by a test. |
+| R5 | `build_static.py` ran an unpinned `npx esbuild`, so each machine produced different min output (`@media (` vs `@media(`) and the committed manifest couldn't be reproduced. | Pinned `esbuild@0.28.2` (the ESBUILD env var still overrides). Two builds now give identical hashes. |
+| R6 | Every `dashboard.js`/`.css` edit makes `dashboard.min.*` stale. When that happens the server silently drops back to unminified serving, which loses about 30% of the gain. `test_static_minify.py` catches it. | Regenerated for this branch. **Rule: any PR that edits dashboard.js/css must run `python3 deploy/build_static.py`.** Adiba's two-way sync script also needs this step. |
+
+### Open, high priority (dev agent)
+| # | Item | Why it matters |
+|---|---|---|
+| **O8** | **`change_log` has no retention.** The table isn't partitioned, and `trg_change_log_append_only` refuses DELETE. Every task write stores the full `to_jsonb(row)` forever. The comment says "retention partition drop", but no partition exists. | The system is live 24/7, so this table grows without limit. Plan §6.3 requires daily partitions with 7–14 days retention. Fix in a new numbered migration pair: a partitioned `change_log` (or a dedicated retention role/function allowed to delete `created_at < now()-14d`) plus a timer. Do it before the data volume grows. |
+| O9 | 0111 indexes are created without `CONCURRENTLY`. This is documented and fine today (~1.1k tasks). | At crore scale this locks writes. Before tables grow, document the ops runbook for running these `CONCURRENTLY` outside a transaction. |
+| O10 | `tests/test_api_v2_slice.py` only passes with `PYTHONPATH=api` (`import brain`). | Make it self-contained like the other tests (`sys.path.insert`). |
+| O11 | HEAD `/web-v2/*` isn't routed: it returns 405 with a no-store header. | Add it to `_do_HEAD_impl` for cache validation and monitoring. |
+
+### Measured this round
+- ui_audit (35 routes × 3 viewports): **0 page errors, 0 horizontal overflow**.
+- Route-change render: kanban 92ms, timeline 87ms, chain 87ms, home 82ms. O1 is still open: needs virtualization.
+- JS 88/92 pass (the same 4 asset failures as O2), web parity tests PASS, migration tests PASS, `go test` PASS.

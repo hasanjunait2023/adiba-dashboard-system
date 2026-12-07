@@ -18,12 +18,19 @@ TARGETS = [("dashboard.js", "dashboard.min.js", 150_000),
            ("dashboard.css", "dashboard.min.css", 30_000)]
 
 
+# Reproducible build (Claude review loop 2026-12-07): unpinned npx
+# esbuild gave different min output per machine (e.g. "@media (" vs
+# "@media("), so the committed manifest could not be re-derived.
+# ESBUILD env still wins; otherwise this exact version via npx.
+ESBUILD_VERSION = "0.28.2"
+
+
 def find_esbuild():
-    cand = os.environ.get("ESBUILD") or shutil.which("esbuild")
+    cand = os.environ.get("ESBUILD")
     if cand:
         return [cand]
     if shutil.which("npx"):
-        return ["npx", "--yes", "esbuild"]
+        return ["npx", "--yes", f"esbuild@{ESBUILD_VERSION}"]
     return None
 
 
