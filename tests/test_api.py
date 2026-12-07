@@ -292,6 +292,28 @@ class TestHttpBehaviour(unittest.TestCase):
                 self.assertIn(key, body)
                 self.assertIsInstance(body[key], list)
 
+    def test_dashboard_events_silent_filter_400_febe1905(self):
+        # febe1905: /dashboard + /board/events-এ status/from_tenant/
+        # to_tenant/owner silent ignore নয় — authed 400, unauth
+        # আগেই 401 (auth-first অপরিবর্তিত)।
+        for path in ("/api/v1/dashboard?status=running",
+                     "/api/v1/dashboard?tenant=adiba&owner=adiba",
+                     "/api/v1/dashboard?from_tenant=adiba",
+                     "/api/v1/board/events?status=running",
+                     "/api/v1/board/events?to_tenant=adiba"):
+            status, _ = self._req(
+                path, headers=self._authed_headers())
+            self.assertEqual(status, 400, path)
+            status, _ = self._req(path)
+            self.assertEqual(status, 401, path)
+
+    def test_dashboard_supported_params_not_400_febe1905(self):
+        # বৈধ tenant+slice অক্ষত: DB থাকলে 200, না থাকলে 503।
+        status, _ = self._req(
+            "/api/v1/dashboard?tenant=adiba&slice=full",
+            headers=self._authed_headers())
+        self.assertIn(status, (200, 503))
+
     def test_bogus_session_cookie_401(self):
         # ভুয়া/মেয়াদোত্তীর্ণ session fail-closed — 401-ই থাকবে
         status, _ = self._req(
