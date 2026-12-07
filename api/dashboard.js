@@ -12975,6 +12975,32 @@ function scheduleRefetch(){
   refetchTimer=setTimeout(()=>{ refetchFirstAt=0; loadData();
     refreshPageLoader(); },wait);
 }
+/* Perf chg hub: change_log delta apply — tasks row patch করে
+   region render; patch সম্ভব না হলে (নতুন task/অজানা entity/
+   data নেই) false, caller তখনই refetch করে। Seq dedup:
+   একই/পুরনো seq আবার apply নয়। */
+let lastChgSeq=0;
+function applyChgDelta(d){
+  if(!d||d.type!=="chg"||!d.seq||d.seq<=lastChgSeq) return false;
+  lastChgSeq=d.seq;
+  if(d.entity!=="tasks"||!state.data||!Array.isArray(state.data.tasks))
+    return false;
+  const tasks=state.data.tasks;
+  const i=tasks.findIndex(t=>t&&t.task_key===d.key
+    &&(!t.tenant_id||!d.tenant||t.tenant_id===d.tenant));
+  if(d.op==="DELETE"){
+    if(i<0) return true;
+    tasks.splice(i,1); render(); return true; }
+  if(i<0||!d.row||typeof d.row!=="object") return false;
+  /* Payload row-এর field নামের সঙ্গে মিলিয়ে শুধু জানা field patch;
+     derived field (list_key ইত্যাদি) পুরনোই থাকে, refetch-এ ঠিক হবে। */
+  const t=tasks[i];
+  ["title","status","assignee_team","assignee_agent","team_id",
+   "device","gate","priority","progress_pct","updated_at",
+   "completed_at","blocked_at"].forEach(k=>{
+    if(d.row[k]!==undefined) t[k]=d.row[k]; });
+  render(); return true;
+}
 function startSSE(){
   if(sse) sse.close();
   if(state.conn==="offline") setConn("reconnecting");
@@ -13001,6 +13027,11 @@ function startSSE(){
       restModeSync.sync(true);
       sidePanelWidthSync.sync(true);
       overviewPanelWidthSync.sync(true); }
+    /* chg delta JSON হলে row patch; patch হলে refetch নয়,
+       না হলে আগের মতোই debounced refetch (parity fallback)। */
+    if(typeof e.data==="string"&&e.data.charAt(0)==="{"){
+      try{ if(applyChgDelta(JSON.parse(e.data))) return; }
+      catch(_){} }
     scheduleRefetch(); };
   sse.onerror=()=>connDropped();
 }

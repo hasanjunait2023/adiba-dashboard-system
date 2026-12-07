@@ -102,6 +102,9 @@ Endpoint:
   ?tenant= channel; owner All সব tenant-এর event পায়; change_log
   থাকলে id: <seq> + Last-Event-ID replay (cap 500, বেশি gap-এ
   resync), না থাকলে পুরনো আচরণ হুবহু)
+- GET  /api/v2/changes         -> (read:own) change_log delta slice:
+  ?after=<seq>&limit= tenant scope-এ seq>after row (row_jsonসহ),
+  X-Snapshot-Seq; gap>cap হলে resync=true (পুরো refetch)
 - GET  /api/v2/tasks           -> (read:own) per-route slice: keyset
   pagination cursor=(updated_at,id) base64, limit cap 100,
   ?tenant= board-এর একই নিয়ম; change_log থাকলে ETag +
@@ -6918,6 +6921,126 @@ def _sse_parse_seq(payload):
     return None, payload
 
 
+def _chg_delta(row):
+    """change_log row dict -> client delta dict (row_jsonসহ)।
+    Frontend row patch-এর জন্য; tenant/entity/op/key/seq বাধ্যতামূলক।"""
+    row_json = row.get("row_json") or {}
+    if isinstance(row_json, str):
+        try:
+            row_json = json.loads(row_json)
+        except ValueError:
+            row_json = {}
+    return {"type": "chg", "seq": int(row.get("seq") or 0),
+            "tenant": row.get("tenant_id") or "",
+            "entity": row.get("entity") or "",
+            "op": row.get("op") or "UPDATE",
+            "key": row.get("entity_key") or "",
+            "row": row_json if isinstance(row_json, dict) else {}}
+
+
+def fetch_changes_v2(principal=None, view=None, after=0,
+                     limit=DEFAULT_LIMIT):
+    """GET /api/v2/changes: (payload, headers) অথবা (None, {})।
+    Tenant scope RLS + explicit শর্ত; after-এর পর cap-এর বেশি
+    gap হলে resync=true, items খালি (অর্ধেক delta নয়)।"""
+    principal = principal or OWNER_PRINCIPAL
+    view = view or principal["tenant"]
+    limit = max(1, min(int(limit or DEFAULT_LIMIT), 500))
+    after = max(0, int(after or 0))
+    conn = db_connect()
+    if conn is None:
+        return None, {}
+    try:
+        cur = conn.cursor()
+        cur.execute("SET LOCAL statement_timeout = '3s'")
+        tenant_ctx, owner_view = _view_context(principal, view)
+        _set_tenant_context(cur, tenant_ctx, principal["actor"],
+                            owner_view=owner_view)
+        max_seq = _change_log_max_seq(cur, view)
+        if max_seq is None:
+            cur.close()
+            return {"items": [], "snapshot_seq": None,
+                    "resync": False, "tenant_view": view}, {}
+        if after > max_seq or max_seq - after > _SSE_REPLAY_CAP:
+            cur.close()
+            return {"items": [], "snapshot_seq": max_seq,
+                    "resync": True, "tenant_view": view}, \
+                {"X-Snapshot-Seq": str(max_seq)}
+        if view == "all":
+            cur.execute(
+                "SELECT seq, tenant_id, entity, op, entity_key, "
+                "row_json FROM change_log WHERE seq > %s "
+                "ORDER BY seq ASC LIMIT %s", (after, limit))
+        else:
+            cur.execute(
+                "SELECT seq, tenant_id, entity, op, entity_key, "
+                "row_json FROM change_log WHERE seq > %s "
+                "AND tenant_id = %s ORDER BY seq ASC LIMIT %s",
+                (after, view, limit))
+        cols = [d[0] for d in cur.description]
+        rows = [dict(zip(cols, r)) for r in cur.fetchall()]
+        cur.close()
+    except Exception as exc:
+        sys.stderr.write(
+            f"fetch_changes_v2 ব্যর্থ: {type(exc).__name__}\n")
+        return None, {}
+    finally:
+        _close_db(conn)
+    items = [_chg_delta(r) for r in rows]
+    return {"items": items, "snapshot_seq": max_seq,
+            "resync": False, "tenant_view": view}, \
+        {"X-Snapshot-Seq": str(max_seq)}
+
+
+def _fetch_change_row(seq):
+    """LISTEN chg seq -> delta dict অথবা None। Owner-view read:
+    hub সব tenant-এর row পড়ে, broadcast tenant filter-এই যায় —
+    client-এর কাছে অন্য tenant-এর row পৌঁছায় না।"""
+    conn = db_connect()
+    if conn is None:
+        return None
+    try:
+        cur = conn.cursor()
+        cur.execute("SET LOCAL statement_timeout = '2s'")
+        _set_tenant_context(cur, "all", "chg-hub", owner_view=True)
+        cur.execute(
+            "SELECT seq, tenant_id, entity, op, entity_key, "
+            "row_json FROM change_log WHERE seq = %s", (seq,))
+        row = cur.fetchone()
+        cols = [d[0] for d in cur.description] if row else []
+        cur.close()
+        if not row:
+            return None
+        return _chg_delta(dict(zip(cols, row)))
+    except Exception:
+        return None
+    finally:
+        _close_db(conn)
+
+
+def _gateway_publish(delta):
+    """Go gateway hub-এ delta forward (env থাকলেই): 
+    GATEWAY_PUBLISH_URL + GATEWAY_PUBLISH_KEY। ব্যর্থতা নীরব —
+    Python SSE পথই primary, gateway staging fan-out।"""
+    url = os.environ.get("GATEWAY_PUBLISH_URL", "")
+    key = os.environ.get("GATEWAY_PUBLISH_KEY", "")
+    if not url or not key:
+        return
+    try:
+        import urllib.request
+        body = json.dumps(
+            {"tenant": delta["tenant"],
+             "data": json.dumps(delta, separators=(",", ":"))},
+            separators=(",", ":")).encode()
+        req = urllib.request.Request(
+            url, data=body, method="POST",
+            headers={"Content-Type": "application/json",
+                     "X-Publish-Key": key})
+        urllib.request.urlopen(req, timeout=2).close()
+    except Exception:
+        pass
+
+
 # --- Real-time: PG NOTIFY -> SSE ---------------------------------------------
 _SSE_CLIENTS = []
 _SSE_LOCK = threading.Lock()
@@ -6964,6 +7087,7 @@ def _listen_loop():
             conn.set_isolation_level(0)
             cur = conn.cursor()
             cur.execute("LISTEN board_events")
+            cur.execute("LISTEN chg")
             cur.close()
             while True:
                 ops_probes.sse_note(clients=len(_SSE_CLIENTS))
@@ -6972,6 +7096,23 @@ def _listen_loop():
                 conn.poll()
                 while conn.notifies:
                     note = conn.notifies.pop(0)
+                    if note.channel == "chg":
+                        # change_log delta: row পড়ে tenant-filtered
+                        # SSE broadcast + gateway fan-out। Seq parse
+                        # না হলে বাদ (জাল payload নয়)।
+                        if note.payload.isdigit():
+                            delta = _fetch_change_row(
+                                int(note.payload))
+                            if delta and delta["tenant"]:
+                                _resp_cache_invalidate(warm=True)
+                                _sse_broadcast(
+                                    json.dumps(
+                                        delta,
+                                        separators=(",", ":")),
+                                    delta["tenant"],
+                                    seq=delta["seq"])
+                                _gateway_publish(delta)
+                        continue
                     # payload tenant:table:op:key (0013) — ঘটনা শুধু
                     # নিজের tenant-এর client-এর কাছে (cross-match /
                     # অস্তিত্ব ফাঁস রোধ); legacy payload বাদ।
@@ -7932,6 +8073,31 @@ class Handler(BaseHTTPRequestHandler):
             if self._reject_owner_param(principal, parsed):
                 return
             self._serve_sse(principal, view)
+            return
+
+        if path == "/api/v2/changes":
+            principal = self._require_scope("read:own")
+            if principal is None:
+                return
+            view = self._tenant_view(principal, parsed.query)
+            if view is None:
+                return
+            if self._reject_owner_param(principal, parsed):
+                return
+            raw_after = (parse_qs(parsed.query).get("after")
+                         or ["0"])[0]
+            if not str(raw_after).isdigit():
+                self._send_json(400, {"error": "after ঠিক নয়"})
+                return
+            payload, headers = fetch_changes_v2(
+                principal, view, int(raw_after),
+                parse_limit(parsed.query))
+            if payload is None:
+                self._send_json(503, {"error": "db unavailable"})
+                return
+            send_headers = dict(headers)
+            send_headers.setdefault("ETag", None)
+            self._send_json(200, payload, extra=send_headers)
             return
 
         if path == "/api/v2/tasks":
