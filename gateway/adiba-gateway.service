@@ -1,0 +1,19 @@
+[Unit]
+Description=Adiba dashboard Go gateway (Phase 3 staging)
+After=network.target
+
+[Service]
+ExecStart=/opt/adiba/gateway/gateway
+Environment=GATEWAY_ADDR=127.0.0.1:8105
+Environment=GATEWAY_BACKEND=http://127.0.0.1:8094
+EnvironmentFile=-/etc/adiba/gateway.env
+Restart=on-failure
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+MemoryMax=256M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,341 @@
+// Adiba dashboard Go gateway (Phase 3, PERFORMANCE-REARCHITECTURE-PLAN.md).
+// Stdlib-only first slice: reverse proxy to Python backend, pre-compressed
+// static serve, SSE hub with replay. chi/pgx/sqlc come when /api/v2 read
+// slices land; no external module is fetched for this slice.
+package main
+
+import (
+	"context"
+	"crypto/subtle"
+	"encoding/json"
+	"fmt"
+	"log"
+	"net"
+	"net/http"
+	"net/http/httputil"
+	"net/url"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+)
+
+type config struct {
+	addr        string
+	backend     string
+	staticDir   string
+	publishKey  string
+	maxSSE      int
+	ratePerMin  int
+}
+
+func envOr(key, def string) string {
+	if v := os.Getenv(key); v != "" {
+		return v
+	}
+	return def
+}
+
+func loadConfig() config {
+	maxSSE, _ := strconv.Atoi(envOr("GATEWAY_MAX_SSE", "5000"))
+	rate, _ := strconv.Atoi(envOr("GATEWAY_RATE_PER_MIN", "600"))
+	return config{
+		addr:       envOr("GATEWAY_ADDR", "127.0.0.1:8105"),
+		backend:    envOr("GATEWAY_BACKEND", "http://127.0.0.1:8094"),
+		staticDir:  envOr("GATEWAY_STATIC_DIR", ""),
+		publishKey: os.Getenv("GATEWAY_PUBLISH_KEY"),
+		maxSSE:     maxSSE,
+		ratePerMin: rate,
+	}
+}
+
+// --- SSE hub: coalescing is the publisher's job; hub keeps a replay ring ---
+
+type event struct {
+	id   int64
+	data string
+}
+
+type hub struct {
+	mu      sync.Mutex
+	clients map[chan event]struct{}
+	ring    []event
+	nextID  int64
+	max     int
+	dropped atomic.Int64
+}
+
+func newHub(max int) *hub {
+	return &hub{clients: map[chan event]struct{}{}, max: max}
+}
+
+func (h *hub) publish(data string) int64 {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	h.nextID++
+	ev := event{id: h.nextID, data: data}
+	h.ring = append(h.ring, ev)
+	if len(h.ring) > 1024 {
+		h.ring = h.ring[len(h.ring)-1024:]
+	}
+	for ch := range h.clients {
+		select {
+		case ch <- ev:
+		default: // slow client: drop it, it resyncs via Last-Event-ID
+			delete(h.clients, ch)
+			close(ch)
+			h.dropped.Add(1)
+		}
+	}
+	return ev.id
+}
+
+func (h *hub) subscribe(lastID int64) (chan event, []event, bool) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if len(h.clients) >= h.max {
+		return nil, nil, false
+	}
+	ch := make(chan event, 64)
+	h.clients[ch] = struct{}{}
+	var replay []event
+	for _, ev := range h.ring {
+		if ev.id > lastID {
+			replay = append(replay, ev)
+		}
+	}
+	return ch, replay, true
+}
+
+func (h *hub) unsubscribe(ch chan event) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	if _, ok := h.clients[ch]; ok {
+		delete(h.clients, ch)
+		close(ch)
+	}
+}
+
+func (h *hub) count() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.clients)
+}
+
+// --- rate limit: fixed window per IP ---
+
+type limiter struct {
+	mu     sync.Mutex
+	counts map[string]int
+	window time.Time
+	limit  int
+}
+
+func (l *limiter) allow(ip string) bool {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	now := time.Now()
+	if now.Sub(l.window) > time.Minute {
+		l.window = now
+		l.counts = map[string]int{}
+	}
+	l.counts[ip]++
+	return l.counts[ip] <= l.limit
+}
+
+type server struct {
+	cfg   config
+	hub   *hub
+	proxy *httputil.ReverseProxy
+	limit *limiter
+}
+
+func securityHeaders(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		w.Header().Set("X-Frame-Options", "DENY")
+		w.Header().Set("Referrer-Policy", "no-referrer")
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *server) routes() http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /gateway/health", s.health)
+	mux.HandleFunc("GET /api/v2/events", s.sse)
+	mux.HandleFunc("POST /internal/publish", s.publish)
+	if s.cfg.staticDir != "" {
+		mux.Handle("GET /static/", http.StripPrefix("/static/", s.staticHandler()))
+	}
+	mux.Handle("/", s.proxy)
+	return securityHeaders(s.rateLimited(mux))
+}
+
+func (s *server) rateLimited(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ip, _, err := net.SplitHostPort(r.RemoteAddr)
+		if err != nil {
+			ip = r.RemoteAddr
+		}
+		if !s.limit.allow(ip) {
+			http.Error(w, "rate limited", http.StatusTooManyRequests)
+			return
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func (s *server) health(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{
+		"status": "ok", "gateway": true,
+		"sse_clients": s.hub.count(), "sse_dropped": s.hub.dropped.Load(),
+	})
+}
+
+func (s *server) sse(w http.ResponseWriter, r *http.Request) {
+	// Auth parity: delegate to backend session check before streaming.
+	// Backend returns 401 for unauthenticated /api/v1/session; mirror it.
+	if !s.backendAuthed(r) {
+		http.Error(w, "unauthorized", http.StatusUnauthorized)
+		return
+	}
+	lastID, _ := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64)
+	ch, replay, ok := s.hub.subscribe(lastID)
+	if !ok {
+		http.Error(w, "too many clients", http.StatusServiceUnavailable)
+		return
+	}
+	defer s.hub.unsubscribe(ch)
+	fl, ok := w.(http.Flusher)
+	if !ok {
+		http.Error(w, "streaming unsupported", http.StatusInternalServerError)
+		return
+	}
+	w.Header().Set("Content-Type", "text/event-stream")
+	w.Header().Set("Cache-Control", "no-cache")
+	w.Header().Set("X-Accel-Buffering", "no")
+	for _, ev := range replay {
+		fmt.Fprintf(w, "id: %d\ndata: %s\n\n", ev.id, ev.data)
+	}
+	fl.Flush()
+	tick := time.NewTicker(25 * time.Second)
+	defer tick.Stop()
+	for {
+		select {
+		case <-r.Context().Done():
+			return
+		case ev, open := <-ch:
+			if !open {
+				fmt.Fprintf(w, "event: resync\ndata: {}\n\n")
+				fl.Flush()
+				return
+			}
+			fmt.Fprintf(w, "id: %d\ndata: %s\n\n", ev.id, ev.data)
+			fl.Flush()
+		case <-tick.C:
+			fmt.Fprintf(w, ": heartbeat\n\n")
+			fl.Flush()
+		}
+	}
+}
+
+func (s *server) backendAuthed(r *http.Request) bool {
+	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, "GET",
+		s.cfg.backend+"/api/v1/session", nil)
+	if err != nil {
+		return false
+	}
+	for _, h := range []string{"Cookie", "Authorization"} {
+		if v := r.Header.Get(h); v != "" {
+			req.Header.Set(h, v)
+		}
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return false
+	}
+	defer resp.Body.Close()
+	return resp.StatusCode == http.StatusOK
+}
+
+func (s *server) publish(w http.ResponseWriter, r *http.Request) {
+	if s.cfg.publishKey == "" ||
+		subtle.ConstantTimeCompare([]byte(r.Header.Get("X-Publish-Key")),
+			[]byte(s.cfg.publishKey)) != 1 {
+		http.Error(w, "forbidden", http.StatusForbidden)
+		return
+	}
+	var body struct {
+		Data string `json:"data"`
+	}
+	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Data == "" {
+		http.Error(w, "bad request", http.StatusBadRequest)
+		return
+	}
+	id := s.hub.publish(strings.ReplaceAll(body.Data, "\n", " "))
+	w.Header().Set("Content-Type", "application/json")
+	json.NewEncoder(w).Encode(map[string]any{"id": id, "clients": s.hub.count()})
+}
+
+// staticHandler serves pre-compressed .br/.gz siblings when present.
+func (s *server) staticHandler() http.Handler {
+	fs := http.FileServer(http.Dir(s.cfg.staticDir))
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		accept := r.Header.Get("Accept-Encoding")
+		clean := filepath.Clean("/" + r.URL.Path)
+		for _, enc := range []struct{ name, ext string }{
+			{"br", ".br"}, {"gzip", ".gz"},
+		} {
+			if !strings.Contains(accept, enc.name) {
+				continue
+			}
+			f, err := os.Open(filepath.Join(s.cfg.staticDir, clean+enc.ext))
+			if err != nil {
+				continue
+			}
+			defer f.Close()
+			st, err := f.Stat()
+			if err != nil || st.IsDir() {
+				continue
+			}
+			w.Header().Set("Content-Encoding", enc.name)
+			w.Header().Set("Vary", "Accept-Encoding")
+			w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+			http.ServeContent(w, r, clean, st.ModTime(), f)
+			return
+		}
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		fs.ServeHTTP(w, r)
+	})
+}
+
+func newProxy(t interface{ Helper() }, backend string) *httputil.ReverseProxy {
+	target, _ := url.Parse(backend)
+	p := httputil.NewSingleHostReverseProxy(target)
+	p.FlushInterval = -1
+	return p
+}
+
+func main() {
+	cfg := loadConfig()
+	target, err := url.Parse(cfg.backend)
+	if err != nil {
+		log.Fatalf("bad backend: %v", err)
+	}
+	proxy := httputil.NewSingleHostReverseProxy(target)
+	proxy.FlushInterval = -1 // SSE through proxy must flush immediately
+	s := &server{cfg: cfg, hub: newHub(cfg.maxSSE), proxy: proxy,
+		limit: &limiter{counts: map[string]int{}, window: time.Now(), limit: cfg.ratePerMin}}
+	srv := &http.Server{
+		Addr: cfg.addr, Handler: s.routes(),
+		ReadHeaderTimeout: 10 * time.Second,
+	}
+	log.Printf("gateway listening %s backend=%s static=%q", cfg.addr, cfg.backend, cfg.staticDir)
+	log.Fatal(srv.ListenAndServe())
+}
