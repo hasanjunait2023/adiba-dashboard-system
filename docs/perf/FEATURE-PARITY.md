@@ -14,7 +14,7 @@ Auto-extracted from code at main HEAD. Rule: a route switches old->new only when
 - `#/decisions` | old: api/dashboard.js | new: web/src/Decisions.tsx | e2e: web/tests/decisions-taskflow-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, verdict submit stays old UI)
 - `#/devices` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/finance` | old: api/dashboard.js | new: - | e2e: - | todo
-- `#/goal` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/goal` | old: api/dashboard.js | new: web/src/Goal.tsx | e2e: web/tests/rest-routes-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, dispatch/discuss stay old UI)
 - `#/home` | old: api/dashboard.js | new: web/src/Home.tsx (shell web/src/App.tsx, tokens web/src/tokens.css) | e2e: web/tests/home-parity.test.mjs | ported (visual diff pending checker; ?ui=v2 serve route live in app.py, no hardcoded fallback)
 - `#/kanban` | old: api/dashboard.js | new: web/src/Kanban.tsx | e2e: web/tests/kanban-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, drag/detail/filters beyond team stay old UI)
 - `#/learning` | old: api/dashboard.js | new: - | e2e: - | todo
@@ -67,10 +67,10 @@ Auto-extracted from code at main HEAD. Rule: a route switches old->new only when
 - `/api/v1/dev-mode/comments` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/evidence/search` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/figure-check` | old: api/app.py | new: - | e2e: - | todo
-- `/api/v1/goal` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/goal` | old: api/app.py | new: web/src/Goal.tsx | e2e: web/tests/rest-routes-parity.test.mjs | ported (read-only GET)
 - `/api/v1/goal/tasks/dispatch` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/health` | old: api/app.py | new: - | e2e: - | todo
-- `/api/v1/kpi` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/kpi` | old: api/app.py | new: web/src/Kpi.tsx | e2e: web/tests/rest-routes-parity.test.mjs | ported (read-only GET, C3 tenant param)
 - `/api/v1/learning/progress` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/login` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/logout` | old: api/app.py | new: - | e2e: - | todo
@@ -111,15 +111,15 @@ Source: `render()` pages map in api/dashboard.js and every "/api/v1/..." literal
 
 ### Hash routes (13 missing)
 
-- `#/trading` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/trading` | old: api/dashboard.js | new: web/src/Trading.tsx | e2e: web/tests/rest-routes-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, no trade control, Demo LOCKED)
 - `#/timeline` | old: api/dashboard.js | new: - | e2e: - | todo
-- `#/kpi` | old: api/dashboard.js | new: - | e2e: - | todo
-- `#/org` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/kpi` | old: api/dashboard.js | new: web/src/Kpi.tsx | e2e: web/tests/rest-routes-parity.test.mjs | ported (visual/data diff pending checker; read-only slice)
+- `#/org` | old: api/dashboard.js | new: web/src/Org.tsx | e2e: web/tests/rest-routes-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, pan/zoom canvas stays old UI)
 - `#/alignment` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/reports` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/audit` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/problems` | old: api/dashboard.js | new: - | e2e: - | todo
-- `#/next-moves` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/next-moves` | old: api/dashboard.js | new: web/src/NextMoves.tsx | e2e: web/tests/rest-routes-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, dispatch/tick/complete stay old UI, no fixture cards)
 - `#/adiba-kanban` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/settings` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/access` | old: api/dashboard.js | new: - | e2e: - | todo
@@ -138,7 +138,7 @@ Source: `render()` pages map in api/dashboard.js and every "/api/v1/..." literal
 - `/api/v1/engines` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/jobs` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/mentors` | old: api/app.py | new: - | e2e: - | todo
-- `/api/v1/next-moves` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/next-moves` | old: api/app.py | new: web/src/NextMoves.tsx | e2e: web/tests/rest-routes-parity.test.mjs | ported (read-only GET)
 - `/api/v1/next-moves/cards` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/next-moves/complete` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/next-moves/dispatch` | old: api/app.py | new: - | e2e: - | todo
@@ -146,6 +146,8 @@ Source: `render()` pages map in api/dashboard.js and every "/api/v1/..." literal
 - `/api/v1/next-moves/refill` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/next-moves/tick` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/push/test` | old: api/app.py | new: - | e2e: - | todo
-- `/api/v1/voice-calls` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/voice-calls` | old: api/app.py | new: web/src/VoiceCalls.tsx | e2e: web/tests/rest-routes-parity.test.mjs | ported (read-only GET list; no old hash route, overlay actions stay old UI)
 - `/api/v1/voice-tools` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/watcher-config` | old: api/app.py | new: - | e2e: - | todo
+
+- `#/voice-calls` | old: api/voice-call.js overlay (no hash route) | new: web/src/VoiceCalls.tsx | e2e: web/tests/rest-routes-parity.test.mjs | ported (visual/data diff pending checker; read-only list, call actions stay old UI)
