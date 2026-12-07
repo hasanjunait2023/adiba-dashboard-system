@@ -151,3 +151,14 @@ Remaining cost is the shell innerHTML on route change (~45ms). The next step is 
 **Rejected experiment: region swap on route change.** A DOM diff shows the sidebar and topbar are route-independent except for nav `aria-current`, so this was feasible. Measured three times each over a 30-switch route sequence: p50 was **52–61ms with swap versus 46–51ms with full innerHTML**. On a route change main always differs, so the template parse plus `outerHTML` comparisons cost more than they save. (An earlier "faster" reading came from the sprite bug skipping avatar rendering.) Reverted. Route change stays on the full path. The remaining lever for O1 is per-page DOM size (paging/virtualization) plus the React v2 routes.
 
 ui_audit (35 routes × 3 viewports): 0 page errors, 0 overflow, 0 empty. JS 95/99 (the 4 failures are O2).
+
+## Loop round 10: Timeline paging + layout fixes
+
+| # | Finding | Fix |
+|---|---|---|
+| R19 | Timeline rendered all 500 rows: **7,264 DOM nodes**, 90ms. The sort also parsed `new Date()` twice per comparison. | Render the latest 120 tasks, still in chronological order, with "Show 240 older" and "Show latest 120 only". Timestamps are parsed once before sorting. The bar scale uses the visible span. → **3,176 nodes, 34ms** desktop (mobile 16ms). `tests/test_timeline_paging.js`. |
+| R20 | Clock skew bug: a `created_at` in the future gave `left>100` and a **negative bar width**. | `left` is clamped to 0–98.5%. |
+| R21 | Design: the status column was 90px, so "Paused 09:55:00" and "Blocked 19:20:02" were clipped. | Fixed 160px column. `auto` was tried first, but it misaligned bar tracks per row. |
+| R22 | Design: a pager inside the `.card` was covered by the layout drag handle (`.layout-ctl`), so the click didn't register. A browser test caught it. | The pager sits above the card, left-aligned. |
+
+Browser: 120 → 360 rows (kept across a live re-render) → collapse to 120, focus kept, 0 errors. ui_audit: 0 errors, 0 overflow, timeline clipped 0. JS 96/100 (the 4 failures are O2).

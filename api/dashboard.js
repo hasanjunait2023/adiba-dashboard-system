@@ -68,7 +68,8 @@ const state = {
         ?"comfortable":"compact"; }
     catch(e){ return "compact"; } })(),
   doneVisible:{}, /* Done recent-10 expansion, per board/filter/tenant */
-  kcolVisible:{}, /* Kanban non-done column paging (perf O1), per column/filter */
+  kcolVisible:{},
+  timelineVisible:0, /* Timeline latest-N paging (perf O1) */ /* Kanban non-done column paging (perf O1), per column/filter */
   /* Kanban mode (Alex 2026-12-06; DB sync 0057): normal large
      canvas is default; interactive is the n8n/Organization-Tree
      zoom-pan board. Synced via /api/v1/preferences like density
@@ -3608,7 +3609,7 @@ function doneColumnHtml(board,items){
     </div>`;
 }
 if(typeof module!=="undefined" && module.exports){
-  module.exports={kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
+  module.exports={pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
     dailyReportText,mentorIdForSpace,isMentorSpaceKey,spaceKeyForMentorId,mentorDisplayLabel,displaySpaceName,displayTeamName,displayOwnerName,displayChatAgentName,displayChatThreadName,spaceKind,groupedSpaces,countBy,STATUS_META,OPEN_STATUSES,
     isStaleTask,isNoPickupTask,pickupFlag,isSpawnLessTask,spawnFlag,boardTruth,boardTruthCard,decisionAge,fmtAge,attentionQueue,snoozedAttention,
     acknowledgedAttention,
@@ -6074,18 +6075,44 @@ function pageKanban(D){
   ${roadmapVisibilityStripHtml(D,"board")}
   ${boardHtml}`;
 }
+/* Perf O1 (review loop): 500 task-এর সব row (7.2k DOM node)
+   একসাথে নয় — সর্বশেষ TL_PAGE_SIZE task (chronological order
+   অটুট), উপরে "Show N older"। Bar scale দেখানো row-গুলোর span
+   থেকে, তাই কম row-এও bar পড়ার মতো চওড়া। Sort-এ প্রতি compare-এ
+   Date parse নয় — একবার parse করা timestamp। */
+const TL_PAGE_SIZE=120;
+function nextTimelineVisible(current,total){
+  const shown=Math.max(TL_PAGE_SIZE,num(current)||TL_PAGE_SIZE);
+  return shown>=num(total)?TL_PAGE_SIZE
+    :Math.min(num(total),shown+TL_PAGE_SIZE*2);
+}
 function pageTimeline(D){
-  const tasks=[...(D.tasks||[])].sort((a,b)=>
-    new Date(a.created_at)-new Date(b.created_at));
-  if(!tasks.length) return `<h1>${icon("calendar")} Timeline</h1>${emptyState("No tasks","Dispatch work and it will appear here on the timeline.")}`;
-  const start=Math.min(...tasks.map(t=>new Date(t.created_at).getTime()));
+  const all=(D.tasks||[]).map(t=>[Date.parse(t.created_at)||0,t])
+    .sort((a,b)=>a[0]-b[0]);
+  if(!all.length) return `<h1>${icon("calendar")} Timeline</h1>${emptyState("No tasks","Dispatch work and it will appear here on the timeline.")}`;
+  const total=all.length;
+  const visible=Math.min(total,Math.max(TL_PAGE_SIZE,
+    num(state.timelineVisible)||TL_PAGE_SIZE));
+  const shown=all.slice(total-visible);
+  const tasks=shown.map(x=>x[1]);
+  const start=shown[0][0];
   const end=Date.now(), span=Math.max(1,end-start);
+  const remaining=total-visible;
+  const more=total>TL_PAGE_SIZE?`<div class="tl-more">
+    <span class="small muted" aria-live="polite">Showing latest ${visible} of ${total}</span>
+    <button type="button" class="btn note" data-tl-more data-tl-total="${total}"
+      aria-expanded="${visible>TL_PAGE_SIZE}">${remaining
+        ?`Show ${Math.min(TL_PAGE_SIZE*2,remaining)} older`
+        :`Show latest ${TL_PAGE_SIZE} only`}</button></div>`:"";
   return `<h1>${icon("calendar")} Timeline</h1>
   <p class="sub">Each task from creation to now/completion; colour = status.</p>
-  <div class="card">${tasks.map(t=>{
+  ${more}<div class="card">${tasks.map(t=>{
     const s=new Date(t.started_at||t.created_at).getTime();
     const e=t.completed_at?new Date(t.completed_at).getTime():end;
-    const left=Math.max(0,(s-start)/span*100), width=Math.max(1.5,(e-s)/span*100);
+    /* Clock skew guard: ভবিষ্যতের created_at-এ left>100 হয়ে
+       width negative হতো — bar track-এর ভেতরেই থাকে। */
+    const left=Math.min(98.5,Math.max(0,(s-start)/span*100)),
+      width=Math.max(1.5,(e-s)/span*100);
     const color=(STATUS_META[t.status]||{}).color||"#9aa3b2";
     return `<div class="timeline-row">
       <div><a href="#" data-task="${esc(t.task_key)}"><b>${esc(t.title)}</b></a>
@@ -13788,6 +13815,14 @@ function init(){
         }
         toast(message,"error","Message not sent");
       }
+      return; }
+    const tlMore=e.target.closest("[data-tl-more]");
+    if(tlMore){ e.preventDefault(); e.stopPropagation();
+      state.timelineVisible=nextTimelineVisible(
+        state.timelineVisible,tlMore.dataset.tlTotal);
+      render();
+      const b=document.querySelector("[data-tl-more]");
+      if(b) b.focus({preventScroll:true});
       return; }
     const kcolMore=e.target.closest("[data-kcol-more]");
     if(kcolMore){ e.preventDefault(); e.stopPropagation();

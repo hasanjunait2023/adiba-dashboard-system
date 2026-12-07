@@ -1,51 +1,51 @@
 {
  "dashboard.js": {
   "min_file": "dashboard.min.js",
-  "source_sha256": "d9812455f52ea9809d803d6596addde036566188e6827563b06e7713f429fbc4",
-  "min_sha256": "9b2ee299ee37f48bd604f297e75020bd694a13e771d5d20f4b2720ceb1d7aed3",
+  "source_sha256": "e2923c28560dea356ad21ca48003f701856e8b36fa84ae8693e816050761aca8",
+  "min_sha256": "c84176df839178872c2e7cd8663641628ae562c2ba1fe4ccc29241eac64ba956",
   "source": {
-   "raw": 864194,
-   "gzip": 250366,
-   "brotli": 196381
+   "raw": 866138,
+   "gzip": 251031,
+   "brotli": 196937
   },
   "min": {
-   "raw": 614304,
-   "gzip": 178555,
-   "brotli": 142488
+   "raw": 615238,
+   "gzip": 178884,
+   "brotli": 142732
   },
   "budget_br": 150000,
   "budget_pass": true
  },
  "dashboard.css": {
   "min_file": "dashboard.min.css",
-  "source_sha256": "b9beb593b12e2bdd63618bfbf169d32d61d635d3cbd90bad430f353d2450145e",
-  "min_sha256": "d3635d6b0299ed5fd98432cff05c27eed8f0dab61713cf50c904c194c0c9a170",
+  "source_sha256": "af0082bf302193e1c1e9a5d2f378d977381f6dc983ae4171493fdddbb4054664",
+  "min_sha256": "f026400c596457f76cc92959f67af9fa7937caa69baeb1e6dd18c0184e06849c",
   "source": {
-   "raw": 374115,
-   "gzip": 85126,
-   "brotli": 66859
+   "raw": 374198,
+   "gzip": 85136,
+   "brotli": 66897
   },
   "min": {
-   "raw": 292951,
-   "gzip": 54281,
-   "brotli": 43299
+   "raw": 293033,
+   "gzip": 54297,
+   "brotli": 43354
   },
   "budget_br": 30000,
   "budget_pass": false
  },
  "dashboard-critical.css": {
   "min_file": "dashboard-critical.min.css",
-  "source_sha256": "45df8648862467bbd8addab3e9b3aa5b8fcd7d17d1af160fad6dd0fc91b3d829",
-  "min_sha256": "29865b03b4b10e4746a766c9a88f4805caef3b139a51457e6484c4144acbb960",
+  "source_sha256": "6d1222750ce9d4637a3424469e7760ebcb5f8566c8a7d8ff7c9734e194af66f6",
+  "min_sha256": "f7724c7d690c086fd43dbd9f4daef4ce1f8290c93764d87dc2e248e1c15c4b97",
   "source": {
-   "raw": 133236,
-   "gzip": 31611,
-   "brotli": 26469
+   "raw": 133319,
+   "gzip": 31619,
+   "brotli": 26464
   },
   "min": {
-   "raw": 109130,
-   "gzip": 22196,
-   "brotli": 18959
+   "raw": 109212,
+   "gzip": 22212,
+   "brotli": 18970
   },
   "budget_br": 30000,
   "budget_pass": true
