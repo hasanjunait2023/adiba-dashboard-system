@@ -3004,6 +3004,43 @@ def web_v2_file(rel):
     return full, ctype, cache
 
 
+_web_v2_cache = {}  # full path -> ((mtime_ns, size), raw, gzip|None, br|None)
+_web_v2_cache_lock = threading.Lock()
+
+
+def _web_v2_entry(full):
+    """(raw, gzip|None, br|None) — mtime/size বদলালে আবার compress;
+    প্রতি request-এ disk read + compression নয়। 512B-এর ছোট বা
+    compression-এ না কমা ফাইলে variant None (raw-ই যায়)।"""
+    try:
+        st = os.stat(full)
+    except OSError:
+        return None
+    key = (st.st_mtime_ns, st.st_size)
+    with _web_v2_cache_lock:
+        hit = _web_v2_cache.get(full)
+    if hit is not None and hit[0] == key:
+        return hit[1:]
+    try:
+        with open(full, "rb") as fh:
+            raw = fh.read()
+    except OSError:
+        return None
+    gz = br = None
+    if len(raw) >= 512:
+        cand = gzip.compress(raw, compresslevel=9, mtime=0)
+        gz = cand if len(cand) < len(raw) else None
+        if _brotli is not None:
+            try:
+                cand = _brotli.compress(raw, quality=11)
+                br = cand if len(cand) < len(raw) else None
+            except Exception:
+                br = None
+    with _web_v2_cache_lock:
+        _web_v2_cache[full] = (key, raw, gz, br)
+    return raw, gz, br
+
+
 # Adiba live presence sample (Alex 2026-12-06 21:40): call state
 # in-memory only, DB migration নয় — restart-এ silent (fail-silent,
 # নিরাপদ)। Agent প্রতি call turn-এ POST on_call refresh করে; TTL
@@ -3167,7 +3204,8 @@ def _static_entry(fname):
         # Phase 5 bundle: serve esbuild-minified variant only when
         # static-manifest.json source hash matches current source —
         # stale min can never ship; mismatch/missing -> source body.
-        if fname in ("dashboard.js", "dashboard.css"):
+        if fname in ("dashboard.js", "dashboard.css",
+                     "dashboard-critical.css"):
             try:
                 with open(os.path.join(_HERE, "static-manifest.json"),
                           encoding="utf-8") as fh:
@@ -7436,17 +7474,25 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(404, {"error": "web-v2 asset not found"})
             return
         full, ctype, cache = found
-        try:
-            with open(full, "rb") as fh:
-                body = fh.read()
-        except OSError:
+        entry = _web_v2_entry(full)
+        if entry is None:
             self._send_json(404, {"error": "web-v2 asset not found"})
             return
-        self._note_response(len(body), "identity")
-        self._headers(200, ctype, len(body), cache=cache)
+        raw, gz, br = entry
+        # Perf (Claude review loop 2026-12-07): v2 bundle আগে identity
+        # (230KB raw) যেত; এখন cached br/gzip — ~72KB gz।
+        body, encoding, extra = raw, "identity", {"Vary": "Accept-Encoding"}
+        if br is not None and self._accepts_encoding("br"):
+            body, encoding = br, "br"
+        elif gz is not None and self._accepts_gzip():
+            body, encoding = gz, "gzip"
+        if encoding != "identity":
+            extra["Content-Encoding"] = encoding
+        self._note_response(len(body), encoding)
+        self._headers(200, ctype, len(body), extra=extra, cache=cache)
         if self.command != "HEAD":
             self.wfile.write(body)
-        self._record_route_metric(200, len(body), "identity")
+        self._record_route_metric(200, len(body), encoding)
 
     def _send_static(self, fname, ctype, version=None):
         try:
@@ -9709,6 +9755,15 @@ class Handler(BaseHTTPRequestHandler):
         # মাত্র (body নেই), বাকি সব 405 আগের মতোই।
         parsed = urlparse(self.path)
         path = parsed.path.rstrip("/") or "/"
+        # O11 (Claude review loop): /web-v2 asset ও ?ui=v2 shell-এও
+        # HEAD — _send_web_v2 HEAD-এ body লেখে না।
+        if path in ("/", "/board") and \
+                (parse_qs(parsed.query).get("ui") or [None])[0] == "v2":
+            self._send_web_v2("index.html")
+            return
+        if path == "/web-v2" or path.startswith("/web-v2/"):
+            self._send_web_v2(path[len("/web-v2"):])
+            return
         if path in STATIC_FILES:
             fname, ctype = STATIC_FILES[path]
             version = (parse_qs(parsed.query).get("v") or [None])[0]

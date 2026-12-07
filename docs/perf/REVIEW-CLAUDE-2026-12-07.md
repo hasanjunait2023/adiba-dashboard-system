@@ -1,0 +1,93 @@
+# Cross-check review: dev agent's work vs the plan (2026-12-07)
+
+Reviewed: `ece6292..42a9128` on main (Phase 0 docs, Phase 1 perf, Go gateway
+scaffold, React Home scaffold). Reviewer: Claude (plan author). Method: read
+the docs and diff, ran all JS tests, `py_compile`, `go test`, and
+`tests/e2e/ui_audit.js` (35 routes × 3 viewports, mock payload).
+
+## Fixed in this PR
+| # | Finding | Fix |
+|---|---|---|
+| R1 | **The FE4 Brain crash was not fully fixed.** The `filter` crash is gone, but a new one appeared: `Cannot read properties of undefined (reading 'folder')` (`c.excluded.folder` in the footer). It happened at every viewport. | Normalize `counts.excluded` in `loadBrain` and add an assert to `test_perf_phase1.js`. ui_audit: 0 page errors. |
+| R2 | `tests/test_perf_phase1.js` read files by path relative to cwd, so it **failed when run from the `tests/` folder**. The other tests use `__dirname`. | Resolve paths with `path.join(__dirname,"..")`. |
+| R3 | **The parity matrix left out 13 hash routes and 22 endpoints**: trading, timeline, kpi, org, alignment, reports, audit, problems, next-moves, adiba-kanban, settings, access, evidence, plus next-moves/*, adiba-kanban/*, chat/messages, voice-calls, voice-tools, watcher-config, engines, jobs, mentors, push/test, and access/cross-pairs/*. | Appended to `FEATURE-PARITY.md`. The extractor should also read the `pages` map and every `"/api/v1/..."` literal. |
+
+## Still open (dev agent's queue)
+| # | Item | Evidence / target |
+|---|---|---|
+| O1 | **Navigating between routes still triggers a full render.** The region swap only works for data refresh. | ui_audit desktop: kanban 105ms, home 99ms, timeline 86ms, DOM 7–8.5k nodes. Target: <16ms per update and <1,500 nodes per route. Needs F6 virtualization (kanban, timeline, chain). |
+| O2 | FE14: 4 JS tests fail because the binary assets are missing. | Make the asset checks depend on the manifest, plus a separate server-only test for "assets present". |
+| O3 | **No CI** (no `.github/workflows`). AGENTS.md still says CI exists. | Alex has to grant the workflow scope; then restore gitleaks + py_compile + node --check + tests + ui_audit. |
+| O4 | Web Vitals RUM is `NOT_CHECKED`. | Phase 0.4: add a web-vitals → `/api/v1/metrics/rum` endpoint. No before/after claim is valid until this exists. |
+| O5 | The new React Home is marked `ported`, but its visual diff is pending. | Don't switch routes until the visual and data diffs pass. |
+| O6 | Phase 2 (DB) hasn't started: change_log, rollups, partitioning, tenant-leading indexes. The baseline says the live API p95 is 50–100ms, so the current lag is on the client side. The DB work is preparation for crore-scale data. | Get 10M-row EXPLAIN plans first. |
+| O7 | The gateway binds to `127.0.0.1:8105`, which is good. Auth parity and the pen-test suite haven't been run against the gateway yet. | Must pass before the gateway takes traffic (plan 3.2). |
+
+## Verified OK
+- Phase 0 docs exist. Findings verdicts: 11 CONFIRMED / 5 PARTIAL / 2 REFUTED, with evidence.
+- `go test` for the gateway passes.
+- `py_compile` passes for all of `api/*.py`.
+- JS suite: 88/92 pass. The 4 failures are O2.
+- No trading, Demo, order, or risk code touched. No secrets in the diff.
+
+## Loop round 2 (main 9804371: phase2 change_log/slices/indexes, phase5 minify, web kanban)
+
+### Fixed on PR #3
+| # | Finding | Fix |
+|---|---|---|
+| R4 | `/web-v2` React bundle went out uncompressed (230,654B raw). | mtime-keyed in-memory br/gzip cache: gzip is 71,601B. Covered by a test. |
+| R5 | `build_static.py` ran an unpinned `npx esbuild`, so each machine produced different min output (`@media (` vs `@media(`) and the committed manifest couldn't be reproduced. | Pinned `esbuild@0.28.2` (the ESBUILD env var still overrides). Two builds now give identical hashes. |
+| R6 | Every `dashboard.js`/`.css` edit makes `dashboard.min.*` stale. When that happens the server silently drops back to unminified serving, which loses about 30% of the gain. `test_static_minify.py` catches it. | Regenerated for this branch. **Rule: any PR that edits dashboard.js/css must run `python3 deploy/build_static.py`.** Adiba's two-way sync script also needs this step. |
+
+### Open, high priority (dev agent)
+| # | Item | Why it matters |
+|---|---|---|
+| **O8** | **`change_log` has no retention.** The table isn't partitioned, and `trg_change_log_append_only` refuses DELETE. Every task write stores the full `to_jsonb(row)` forever. The comment says "retention partition drop", but no partition exists. | The system is live 24/7, so this table grows without limit. Plan §6.3 requires daily partitions with 7–14 days retention. Fix in a new numbered migration pair: a partitioned `change_log` (or a dedicated retention role/function allowed to delete `created_at < now()-14d`) plus a timer. Do it before the data volume grows. |
+| O9 | 0111 indexes are created without `CONCURRENTLY`. This is documented and fine today (~1.1k tasks). | At crore scale this locks writes. Before tables grow, document the ops runbook for running these `CONCURRENTLY` outside a transaction. |
+| O10 | `tests/test_api_v2_slice.py` only passes with `PYTHONPATH=api` (`import brain`). | Make it self-contained like the other tests (`sys.path.insert`). |
+| O11 | HEAD `/web-v2/*` isn't routed: it returns 405 with a no-store header. | Add it to `_do_HEAD_impl` for cache validation and monitoring. |
+
+### Measured this round
+- ui_audit (35 routes × 3 viewports): **0 page errors, 0 horizontal overflow**.
+- Route-change render: kanban 92ms, timeline 87ms, chain 87ms, home 82ms. O1 is still open: needs virtualization.
+- JS 88/92 pass (the same 4 asset failures as O2), web parity tests PASS, migration tests PASS, `go test` PASS.
+
+## Loop round 3 (main 605ef51: critical CSS split, chg-hub delta SSE, rollup writer)
+
+### Fixed on PR #3
+| # | Finding | Fix |
+|---|---|---|
+| R7 | **On main the minified bundle is stale again.** `dashboard.js` sha 51b4a639… ≠ manifest ec0714b5…, so `test_static_minify` fails on main. The server guard then serves the unminified source (about 30% bigger), and if the deploy gate requires a passing suite, deploys are blocked. | Regenerated with the pinned esbuild. test OK. |
+| R8 | O10: `test_api_v2_slice.py` needed `PYTHONPATH=api`. | Added `sys.path` insert in the test itself. Now OK standalone. |
+| R9 | O11: HEAD on `/web-v2/*` and `/?ui=v2` returned 405. | Routed in `_do_HEAD_impl`. HEAD returns 200 with `Content-Encoding: br` and immutable cache, no body. |
+
+### Open (dev agent)
+| # | Item |
+|---|---|
+| **O12** | **R6/R7 keep recurring because nothing automates the minify step.** Recommend that `deploy/verify_deploy.py` (or Adiba's push-sync script) runs `deploy/build_static.py` before the test gate, so a stale min can never land. Until then, any PR that edits dashboard.js/css must commit the regenerated min files. |
+| O13 | `tests/test_chg_hub.py` also needs `PYTHONPATH=api` (`import brain`). Same fix as R8. |
+| O14 | `dashboard.css` budget_pass is false against the 30KB br budget. Now that the CSS is split into critical + full, the budget should apply to `dashboard-critical.css` instead. Update `build_static.py` BUDGETS. |
+| O8 | Still open: `change_log` retention (HIGH). |
+
+### Measured
+ui_audit: 0 errors, 0 overflow, 0 empty pages. Route-change render: kanban 112ms, home 76ms, timeline 63ms (O1 still open). JS 88/92 (O2), gateway and web tests PASS.
+
+## Loop round 4 (main 03c9f26: gateway pgx/sqlc v2 slice, React Timeline+Chats, rollup writer)
+
+### Fixed on PR #3
+| # | Finding | Fix |
+|---|---|---|
+| R10 | `dashboard-critical.css` is **render-blocking** and was not minified: 133KB raw, with 104 comments parsed before first paint. | Added to the `build_static.py` targets and to the app.py manifest guard. Now 109KB raw, br 26.5KB→19.0KB (−28%). Verified locally: `/dashboard-critical.css` serves the min body. Test added. |
+| R11 | O13: `test_chg_hub.py` needed `PYTHONPATH=api`. | Self-contained now (`sys.path` insert). |
+
+### Reviewed OK
+- Gateway v2 tenant scoping: `set_config(..., is_local=true)` runs inside the tx, so nothing leaks under pgbouncer transaction pooling. Simple protocol is correct for pgbouncer. `SET LOCAL statement_timeout=3s`. go vet/test PASS.
+- React Timeline and Chats parity tests PASS.
+
+### Open (dev agent)
+| # | Item |
+|---|---|
+| O15 | **Every gateway v2 request makes an HTTP round-trip** to Python `/api/v1/session` for auth. That adds latency to each call, and the Python server stays in the hot path. Suggestion: a short TTL (≤5s) principal cache keyed by sha256(cookie or bearer), with revoke honored within the TTL, or verify the session/token in Go directly against the same DB tables. This is a security-sensitive change, so it needs a pen-test after. |
+| O14 (revised) | The full `dashboard.css` is now async-loaded, so its 30KB budget breach no longer blocks paint. The render-blocking budget is now covered by `dashboard-critical.css` (19KB br, PASS). Consider shrinking critical CSS further: 109KB raw is still large for "critical". |
+| O8 | Still open (HIGH): `change_log` retention. |
+| O12 | Still open: automate `build_static.py` in deploy. |

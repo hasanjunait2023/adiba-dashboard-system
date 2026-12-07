@@ -8,6 +8,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+import sys  # noqa: E402  (O13: self-contained, app.py imports brain)
+sys.path.insert(0, str(ROOT / "api"))
 spec = importlib.util.spec_from_file_location(
     "backend_app_chg", ROOT / "api" / "app.py")
 app = importlib.util.module_from_spec(spec)

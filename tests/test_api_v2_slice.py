@@ -2,7 +2,7 @@
 
 DB ছাড়াই চলে — fake connection দিয়ে change_log থাকা/না-থাকা দুই
 পথই যাচাই। আসল DB প্রমাণ integration পথে।
-চালানো: PYTHONPATH=api python3 -m unittest discover -s tests -p test_api_v2_slice.py -v
+চালানো: python3 tests/test_api_v2_slice.py (অথবা PYTHONPATH=api python3 -m unittest discover -s tests -p test_api_v2_slice.py -v
 """
 
 import datetime
@@ -21,6 +21,9 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 APP_PATH = Path(__file__).resolve().parent.parent / "api" / "app.py"
+# O10: self-contained (app.py imports brain etc. from api/)
+import sys  # noqa: E402
+sys.path.insert(0, str(APP_PATH.parent))
 spec = importlib.util.spec_from_file_location("backend_app_v2", APP_PATH)
 app = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(app)

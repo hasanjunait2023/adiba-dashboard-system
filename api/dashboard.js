@@ -10487,6 +10487,9 @@ async function loadBrain(){
       if(!Array.isArray(next.edges)) next.edges=[];
       if(!Array.isArray(next.sections)) next.sections=[];
       if(!next.counts||typeof next.counts!=="object") next.counts={};
+      /* FE4 follow-up: footer c.excluded.folder পড়ে — না থাকলে crash। */
+      if(!next.counts.excluded||typeof next.counts.excluded!=="object")
+        next.counts.excluded={};
     }
     if(view!==state.tenantView) return; /* মাঝপথে switch — পুরনো ফল ফেলো */
     const changed=!brainState.data||brainState.data.commit!==next.commit||

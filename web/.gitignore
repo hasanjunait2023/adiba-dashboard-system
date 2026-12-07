@@ -1,2 +1,3 @@
 node_modules/
 # dist/ is committed on purpose: verify_deploy syncs it, app.py serves ?ui=v2
+*.tsbuildinfo

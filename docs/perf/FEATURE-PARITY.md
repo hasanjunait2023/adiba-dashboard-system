@@ -104,3 +104,48 @@ data-access-copy, data-access-grant, data-access-grant-revoke, data-access-issue
 
 ## Cross-device sync
 - ui_preferences: theme/mode/density/kanban/overview/chat/rest/panel width via /api/v1/preferences | todo
+
+## Added by Claude review 2026-12-07 (missing from Phase 0 extract)
+
+Source: `render()` pages map in api/dashboard.js and every "/api/v1/..." literal in api/app.py. Without these rows, these features could be dropped during migration.
+
+### Hash routes (13 missing)
+
+- `#/trading` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/timeline` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/kpi` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/org` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/alignment` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/reports` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/audit` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/problems` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/next-moves` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/adiba-kanban` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/settings` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/access` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/evidence` | old: api/dashboard.js | new: - | e2e: - | todo
+
+### API endpoints (22 missing)
+
+- `/api/v1/access/cross-pairs/block` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/access/cross-pairs/unblock` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/adiba-kanban` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/adiba-kanban/advance` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/adiba-kanban/create` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/adiba-kanban/problems` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/adiba-kanban/watcher-result` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/chat/messages` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/engines` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/jobs` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/mentors` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/next-moves` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/next-moves/cards` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/next-moves/complete` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/next-moves/dispatch` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/next-moves/dispatch-many` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/next-moves/refill` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/next-moves/tick` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/push/test` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/voice-calls` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/voice-tools` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/watcher-config` | old: api/app.py | new: - | e2e: - | todo
