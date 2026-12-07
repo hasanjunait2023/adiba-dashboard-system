@@ -144,7 +144,7 @@ perm_gate() {  # restart-এর আগে permission gate (2026-12-07 green cras
     [ -e "$f" ] || continue
     if id "$SERVICE_USER" >/dev/null 2>&1 && command -v runuser >/dev/null; then
       if [ -d "$f" ]; then
-        runuser -u "$SERVICE_USER" -- test -rx "$f" \
+        runuser -u "$SERVICE_USER" -- sh -c 'test -r "$1" && test -x "$1"' _ "$f" \
           || { echo "PERM FAIL: $SERVICE_USER traverse পারে না: $f" >&2; return 1; }
       else
         runuser -u "$SERVICE_USER" -- test -r "$f" \
