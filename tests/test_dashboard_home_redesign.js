@@ -46,12 +46,16 @@ assert(!home.includes("${opsFlowCard(D)}\n  ${quickDispatchHtml"),
 // scroll jank CSS + listener
 for (const rule of [".home-fold-body{", "content-visibility:auto",
                     ".home-below{content-visibility:auto",
-                    "html.is-scrolling", ".home-hero{",
+                    ".home-hero{",
                     ".home-today-focus .today-strip",
                     ".home-util-compact .util-kpi{"])
   assert(css.includes(rule), "css: " + rule);
 assert(js.includes('addEventListener("scroll"') &&
-       js.includes("{passive:true}"), "passive scroll pause listener");
+       js.includes("{passive:true}"), "passive scroll timestamp listener");
+/* R32: the scroll-time html.is-scrolling toggle (full-document style
+   recalc on every scroll start/stop) is gone for good. */
+assert(!css.includes("html.is-scrolling") &&
+       !js.includes('classList.add("is-scrolling")'), "no is-scrolling toggle");
 assert(css.includes("@media (prefers-reduced-motion:reduce)"),
   "reduced motion kept");
 

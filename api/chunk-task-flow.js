@@ -13,6 +13,8 @@
 /*__CHUNK_LOGIC_START__*/
 function createTaskFlowPage(deps){
 const {esc,icon,emptyState,fmtDate,fmtStopwatch,stopwatchHtml,STATUS_META,ACTIVE_STATUSES,num,state,parseRoute,render,ago,avatar}=deps;
+/* R32: scoped non-passive wheel (core helper); old core fallback. */
+const wheelZoom=deps.wheelZoom||((sel,h)=>document.addEventListener("wheel",h,{passive:false}));
 /*__TASKFLOW_LOGIC_START__*/
 /* ---------- Live Task Flow (Alex 2026-12-06 14:08) ----------
    Planning teams/frontend/LIVE-TASK-FLOW-PAGE-PLANNING-2026-12-06.md;
@@ -635,7 +637,7 @@ function taskFlowInitEvents(){
   };
   document.addEventListener("pointerup",tfPanEnd);
   document.addEventListener("pointercancel",tfPanEnd);
-  document.addEventListener("wheel",e=>{
+  wheelZoom(".tf-board-canvas",e=>{
     if(e.target.closest&&e.target.closest(".tf-inner-canvas")) return;
     const cv=e.target.closest
       &&e.target.closest(".tf-board-canvas");
@@ -644,7 +646,7 @@ function taskFlowInitEvents(){
     const r=cv.getBoundingClientRect();
     tfZoomAt(e.clientX-r.left,e.clientY-r.top,
       Math.exp(-e.deltaY*0.0015));
-  },{passive:false});
+  });
   /* Inner canvas gestures (C8): wheel/pinch/drag inside a note zoom
      and pan ONLY that note's flow; global view untouched. Pointer
      coords divided by global scale (viewport is inside world). */
@@ -672,7 +674,7 @@ function taskFlowInitEvents(){
     &&taskFlowState.data.tasks||[])
     .concat(Object.values(taskFlowState.celebrateNow||{}))
     .find(t=>t.task_key===key);
-  document.addEventListener("wheel",e=>{
+  wheelZoom(".tf-inner-canvas",e=>{
     const cv=e.target.closest
       &&e.target.closest(".tf-inner-canvas");
     if(!cv) return;
@@ -691,7 +693,7 @@ function taskFlowInitEvents(){
     tfApplyInner(key);
     clearTimeout(window.__tfInnerRelayout);
     window.__tfInnerRelayout=setTimeout(()=>render(),220);
-  },{passive:false});
+  });
   const tfInnerPointers=new Map(); let tfInnerPan=null,tfInnerPinch=null;
   document.addEventListener("pointerdown",e=>{
     const cv=e.target.closest

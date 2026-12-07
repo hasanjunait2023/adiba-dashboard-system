@@ -172,8 +172,12 @@ assert.strictEqual(segHash(taskFlowChunk, "TASKFLOW_LOGIC"),
 assert.strictEqual(segHash(taskFlowChunk, "TASKFLOW_PAGE"),
   "fe3f8a666ba2d051975be99c0c8edabe0db32fdecf92785c59efedfd4aff0096",
   "pageTaskFlow verbatim hash");
+/* R32 scroll smoothness (review loop): the two task-flow wheel
+   listeners moved from document-level {passive:false} to the core
+   wheelZoom(sel,h) helper (element-scoped) — the only change in the
+   block; previous verbatim hash 518beec4…baf01. */
 assert.strictEqual(segHash(taskFlowChunk, "TASKFLOW_GESTURES"),
-  "518beec4237c7c7338853ffe2984dab85205573a617c8ada24f85840457baf01",
+  "ab7ffbb3edff26f772bb5197efa8a893f57fb55acd05a77906dec15ba11a90ce",
   "task-flow gestures verbatim hash");
 assert.strictEqual(segHash(taskFlowChunk, "TASKFLOW_CLICK"),
   "435164ba2f718569c89a2799b3e90883142187d3f8b6bbdb2e7912ad74e1a20b",

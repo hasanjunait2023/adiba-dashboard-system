@@ -80,7 +80,7 @@ for (const sel of [".kpi .num", ".truth-metric .num", ".auto-stat .num",
 
 // --- wiring contract ---
 assert(js.indexOf("captureNumberSnapshot();") <
-       js.indexOf("if(!regionSwapped) appEl.innerHTML=sprite+html;"),
+       js.indexOf("if(!regionSwapped) appEl.innerHTML=html;"),
   "snapshot captured before innerHTML swap");
 assert(js.includes("applyNumberMotion(routeChanged);"),
   "route=count-up, same-route=tween");

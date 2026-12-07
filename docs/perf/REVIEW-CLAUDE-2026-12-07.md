@@ -193,3 +193,107 @@ ui_audit: 0 errors, 0 overflow, 0 empty, 0 clipped. 3 small taps remain on mobil
 | # | Finding | Fix |
 |---|---|---|
 | R29 | Home "Running now" (a table of every running task) sits in a `<details>` fold that is **closed by default**, yet its body was always in the DOM: 2,608 hidden nodes parsed and styled on every Home render. | Closed `running` and `chain` folds render an empty `data-fold-lazy` body. Opening the fold (the toggle handler) calls `render()`, and the body comes from `state.homeFoldOpen`. Small strip folds stay eager, because existing tests rely on their content. The summary count is unchanged. Home default DOM went from **6,363 to 3,666**. Browser: open → 84 rows, re-render keeps them open, close then re-render → lazy again, 0 errors. `tests/test_home_fold_lazy.js`. |
+
+## Round 15 (R30–R31) — Alerts paging + last mobile tap targets
+
+**R30 Needs Action (Alerts) page paging.** `pageAlerts` rendered every
+queue row (500-task mock: 195 rows × 2–3 icon buttons → main 4,157 nodes).
+New `attentionListHtml(items,key)`: first `ATT_PAGE_SIZE`=40 rows, then
+"Show N more" (+80) / "Show less", per-list state `state.attVisible`
+(queue / snoozed / acked). **Critical rows are never hidden**: the queue is
+severity-first, so the visible count is at least the critical prefix.
+Heading counts stay the full total. Focus stays on the pager after a click.
+
+| Alerts (500-task mock, 90 critical) | before | after |
+|---|---|---|
+| main DOM nodes | 4,157 | 1,541 |
+| same-route re-render (ms, x10) | 32–48 | 16–41 (median ~21) |
+| ui_audit desktop DOM | — | 3,089 |
+
+**R31 last 3 mobile small taps.** Task-flow canvas zoom −/+ (30×44) and
+the Office "licence text" inline link (75×16) → 44px min on
+`max-width:760px` / `pointer:coarse`. ui_audit is now 0 errors, 0
+overflow, 0 clipped, 0 empty, **0 small taps** (from ~50 at loop start).
+
+Tests: `tests/test_attention_paging.js` (page boundary, critical >
+page size, step/collapse, page wiring, click handler). JS suite 100/104;
+the 4 failures are the known missing-binary-asset tests (O2).
+
+## Round 16 (R32): scroll smoothness, root causes of stop-start scrolling
+
+Alex reported that scrolling still stutters. Measured in headless Chromium on the 500-task mock, with a realistic wheel pattern of 6 bursts × 8 notches and 220ms pauses. Three causes were found:
+
+1. **`html.is-scrolling` toggle** (old F4 / animation pause). The class was added to `<html>` on scroll start and removed 150ms after scroll stop, so it flipped on every wheel pause. Each flip triggered a full-document style recalc through `html.is-scrolling *`, which costs about 8ms with 5k nodes. Each flip also switched backdrop-filter on and off for every card, forcing a layer re-raster. In practice the old fix *caused* the stop-start feel. **Removed.** All infinite animations are opacity/transform only, so they run on the compositor and need no pause. The scroll listener now only stores the `lastScrollAt` timestamp, which the background-render deferral still uses.
+2. **Five document-level `wheel` listeners with `{passive:false}`** (brain/org/kanban zoom plus two task-flow listeners). These make the compositor wait for the main thread on every wheel event across the whole page. They are now **element-scoped** through the `wheelZoom(sel, handler)` helper. Elements are bound on registration, in a microtask after every `render()`, and on `pointerover`; binding is idempotent per element and selector. The task-flow chunk receives the helper via `routeChunkDeps`. The gesture-block hash was updated with a documented reason.
+3. **GPU work on every scroll frame:**
+   - `background-attachment:fixed` on body in six theme rules. In Chrome this forces main-thread scrolling, which is worst on mobile where the document scrolls. The same gradient now lives on a fixed `body::before` layer (`background:inherit`), rasterized once.
+   - `backdrop-filter` blur on `.card`, `.kcard`, `.kcol`, sticky kanban heads, org nodes, `.md-rank` and `.learn-band-icon`. These scroll over an already-smooth gradient, so the blur was invisible but recomputed every frame. Removed.
+   - Fixed/sticky chrome over scrolling content: `.topbar`, `.bottom-nav`, `.decision-slide`, `.decision-pill` and `.pa-pill`. The `.pa-pill` also had an infinite opacity glow, so its blur recomputed even when idle. Their backgrounds were already 82–94% opaque. Blur was removed and opacity raised to 95–97%.
+
+| 500-task mock, same wheel script | before | after |
+|---|---|---|
+| main-thread task time during scroll (home / alerts / timeline / chain) | 711 / 671 / 854 / 692 ms | 390 / 386 / 494 / 141 ms |
+| style recalc during scroll | 130–258 ms | 23–76 ms |
+| compositor DROPPED frames (alerts / timeline / chain) | 5–6 / 5–10 / 2–4 | 0–1 / 0 / 0 |
+| wheel → scroll wall time for the same script (home) | ~3.8 s (blocked on JS) | ~3.3 s |
+| visual diff, 6 configs (desktop/mobile, dark/light/black) | n/a | mean \|Δ\| < 0.5/255, 0 px Δ>24 |
+
+Functional checks:
+- Org and brain wheel zoom still work, including after a same-route re-render.
+- An ordinary wheel over the page scrolls `main`.
+- No page errors.
+
+Tests:
+- New `tests/test_scroll_smoothness.js`. It guards against document-level non-passive wheel or touch listeners, any `is-scrolling` toggle, and missing fixed-bg/blur overrides in both stylesheets. It also checks wheel binding behaviour.
+- `test_dashboard_home_redesign`, `test_perf_phase1` and `test_dashboard_code_split` were updated to pin the new guarantees.
+- JS suite 101/105; the 4 failures are the known missing-binary-asset tests (O2).
+- ui_audit: 105 runs, all clean.
+
+## Round 17 (R33): persistent avatar sprite (Org was the slowest route)
+
+On the Org page the avatar `<defs>` sprite held **3,238 nodes**: 42 character avatars × ~77 SVG nodes each, three times the size of `main` (1,054). It was rebuilt as an HTML string on every render (`AVATAR_SPRITE.clear()` and then `sprite+html`). Every SSE render then re-parsed it, compared it with `outerHTML` and replaced it. Avatars are deterministic from the name, so the sprite is now **persistent**:
+- It lives once in `<body>`, outside `#app`.
+- It is append-only: `flushAvatarSprite()` runs synchronously before the DOM swap, plus in a microtask for any other render path.
+- It is bounded by the number of distinct agent/team names.
+
+The old region-swap sprite sync code is removed.
+
+| 500-task mock | before | after |
+|---|---|---|
+| Org same-route re-render (steady) | 43–93 ms | 34–43 ms |
+| route-switch p50 / p90 | 39–46 / 65–77 ms | 38 / 54 ms |
+| dangling `<use>` refs (all routes; live new-team repro) | 0 | 0 |
+
+Tests:
+- `test_avatar_sprite_swap.js` was rewritten for the persistent sprite. It checks behaviour: dedupe, one batched append, only new symbols, and that the appended id matches the `<use>`.
+- `superfast`, `kanban_flip` and `number_motion` now use the new render-line literal. The ordering they guard is unchanged.
+- JS suite 101/105; the 4 failures are the known missing-asset tests.
+- ui_audit: 0 issues.
+
+## Round 18: "dashboard got slower?" Measured; sync regression restored
+
+Alex reported that the dashboard felt slower after these edits. All four versions were benchmarked with one harness (500-task mock, min bundles served the way app.py serves them):
+
+| | before PR #4 (a6d909a) | live main (9190037) | PR #6 head |
+|---|---|---|---|
+| route switch p50 / p90 | 48 / 77–87 ms | 33 / 50–53 ms | 29–32 / 46–61 ms |
+| kanban / home re-render | 69–76 / 50–64 ms | 25–28 / 36–38 ms | 28–35 / 31–36 ms |
+| timeline scroll main-thread task | 1.5–1.7 s | 0.63 s | 0.32–0.46 s |
+| cold load median (8 runs) | — | 317–368 ms | 327–351 ms (noise) |
+| FCP | — | 48 ms | 56–60 ms (+~10 ms, fixed bg layer) |
+
+On this harness, the frontend on main is faster than before the review loop. If the live site feels slower, the cause is outside this harness. Candidates:
+- Backend/payload latency, which is not mocked here.
+- The sync commit below.
+
+**Regression found:** `ebb1be0` (server→repo push-sync, "dashboard lag delta-render coalesce") kept the JS, but silently dropped several merged frontend fixes and tests:
+- `.tl-more` pager CSS.
+- The timeline status column, back to 90px (clipping).
+- Mobile tap targets.
+- The `.ov-edge` overlap fix.
+- The ui_audit `.sr-only` skip.
+- Seven tests: `home_fold_lazy`, `intl_fmt_cache`, `kanban_column_paging`, `kpis_memo`, `parked_reason_index`, `timeline_paging`, `verify_deploy_min`.
+
+All of these are restored in PR #6 by merging main and resolving the conflicts. The delta-render coalesce itself is kept.
+
+**For the dev agent:** the push-sync appears to commit a server copy that lags behind main for some files. This is the AGENTS.md "two-way sync" path. Please make it rebase-only, so it never deletes files that only main has.

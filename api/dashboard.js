@@ -69,6 +69,7 @@ const state = {
     catch(e){ return "compact"; } })(),
   doneVisible:{}, /* Done recent-10 expansion, per board/filter/tenant */
   kcolVisible:{},
+  attVisible:{},
   timelineVisible:0, /* Timeline latest-N paging (perf O1) */ /* Kanban non-done column paging (perf O1), per column/filter */
   /* Kanban mode (Alex 2026-12-06; DB sync 0057): normal large
      canvas is default; interactive is the n8n/Organization-Tree
@@ -744,6 +745,43 @@ function icon(name){
   if(!ICON_CACHE[name]) ICON_CACHE[name]=`<span class="ic-svg" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">${ICON_PATHS[name]||""}</svg></span>`;
   return ICON_CACHE[name];
 }
+/* Scroll smoothness (review loop R32): document-level
+   wheel listener {passive:false} থাকলে browser প্রতিটা wheel event-এ
+   main thread-এর উত্তরের জন্য অপেক্ষা করে — compositor scroll
+   blocked, তাই পুরো page-এর scroll আটকে আটকে চলে (JS busy থাকলে
+   আরও বেশি)। এখন non-passive listener শুধু zoom canvas element-এ
+   (org/kanban/brain/task-flow viewport) লাগে; বাকি সব scroll
+   compositor-এ, JS-এর অপেক্ষা ছাড়া। Bind হয় register-এ, প্রতি
+   render-এর পরে (microtask) আর pointerover-এ (wheel-এর আগে আসে)। */
+const WHEEL_ZOOMS=[], wheelZoomBound=new WeakMap();
+let wheelZoomSel="";
+function bindWheelZoomAt(el,sel,handler){
+  let set=wheelZoomBound.get(el);
+  if(!set){ set=new Set(); wheelZoomBound.set(el,set); }
+  if(set.has(sel)) return;
+  set.add(sel);
+  el.addEventListener("wheel",handler,{passive:false});
+}
+function bindWheelZooms(root){
+  if(!wheelZoomSel||!root||!root.querySelectorAll) return;
+  for(const el of root.querySelectorAll(wheelZoomSel))
+    for(const [sel,handler] of WHEEL_ZOOMS)
+      if(el.matches(sel)) bindWheelZoomAt(el,sel,handler);
+}
+function wheelZoom(sel,handler){
+  WHEEL_ZOOMS.push([sel,handler]);
+  wheelZoomSel=WHEEL_ZOOMS.map(z=>z[0]).join(",");
+  if(typeof document!=="undefined") bindWheelZooms(document);
+}
+if(typeof document!=="undefined")
+  document.addEventListener("pointerover",e=>{
+    const t=e.target;
+    if(!wheelZoomSel||!t||!t.closest) return;
+    for(const [sel,handler] of WHEEL_ZOOMS){
+      const el=t.closest(sel);
+      if(el) bindWheelZoomAt(el,sel,handler);
+    }
+  },{passive:true});
 
 /* Character avatars (Alex, 2026-12-05): every agent/team has a face,
    not initials. Deterministic SVG characters — known people/teams get
@@ -905,7 +943,35 @@ function avatarSvg(name, extraCls){
    হুবহু একই, শুধু পুনঃনির্মাণের CPU বাঁচে। Cache cap: নাম বিস্ফোরণে
    memory নয়। */
 const AVATAR_CACHE=new Map();
-const AVATAR_SPRITE=new Map(); /* id -> <symbol> html, প্রতি render-এ নতুন */
+/* Persistent avatar sprite (review loop R33): আগে sprite প্রতি render-এ
+   নতুন করে HTML string-এ বসত — Org page-এ 42 avatar × ~77 SVG node =
+   3,238 node (main-এর তিনগুণ) প্রতি SSE render-এ parse + outerHTML
+   compare + replace। Avatar নাম থেকে deterministic, তাই এখন sprite
+   #app-এর বাইরে body-তে একবার থাকে, নতুন নাম এলে শুধু সেই <symbol>
+   append (microtask — একই task-এ, paint-এর আগে; render-এর আগেও
+   synchronous flush)। Append-only, distinct agent/team নামে bounded। */
+const AVATAR_SPRITE=new Map(); /* id -> <symbol> html (persistent) */
+let avatarSpriteDefs=null, avatarSpriteMounted=new Set(),
+  avatarSpriteFlushQueued=false;
+function flushAvatarSprite(){
+  avatarSpriteFlushQueued=false;
+  if(typeof document==="undefined"||!document.body) return;
+  if(!avatarSpriteDefs||!avatarSpriteDefs.isConnected){
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.setAttribute("data-avatar-sprite","");
+    svg.setAttribute("width","0"); svg.setAttribute("height","0");
+    svg.setAttribute("aria-hidden","true");
+    svg.style.position="absolute";
+    avatarSpriteDefs=document.createElementNS("http://www.w3.org/2000/svg","defs");
+    svg.appendChild(avatarSpriteDefs);
+    document.body.prepend(svg);
+    avatarSpriteMounted=new Set();
+  }
+  let add="";
+  for(const [id,html] of AVATAR_SPRITE)
+    if(!avatarSpriteMounted.has(id)){ avatarSpriteMounted.add(id); add+=html; }
+  if(add) avatarSpriteDefs.insertAdjacentHTML("beforeend",add);
+}
 function avatarUse(name, extraCls){
   const full=avatar(name,extraCls);
   if(full.includes("<img")) return full; /* Adiba photo: sprite নয় */
@@ -917,6 +983,8 @@ function avatarUse(name, extraCls){
       full.lastIndexOf("</svg>"));
     AVATAR_SPRITE.set(id,
       `<symbol id="${id}" viewBox="0 0 52 52">${inner}</symbol>`);
+    if(!avatarSpriteFlushQueued&&typeof queueMicrotask==="function"){
+      avatarSpriteFlushQueued=true; queueMicrotask(flushAvatarSprite); }
   }
   return `<span class="avatar char ${esc(extraCls||"")}" title="${esc(nm)}" role="img" aria-label="${esc(nm)}"><svg viewBox="0 0 52 52" width="100%" height="100%" aria-hidden="true"><use href="#${id}"/></svg></span>`;
 }
@@ -3648,11 +3716,12 @@ function doneColumnHtml(board,items){
     </div>`;
 }
 if(typeof module!=="undefined" && module.exports){
-  module.exports={fmtWith,intlFmt,pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
+  module.exports={avatarUse,flushAvatarSprite,AVATAR_SPRITE,wheelZoom,bindWheelZooms,fmtWith,intlFmt,pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
     dailyReportText,mentorIdForSpace,isMentorSpaceKey,spaceKeyForMentorId,mentorDisplayLabel,displaySpaceName,displayTeamName,displayOwnerName,displayChatAgentName,displayChatThreadName,spaceKind,groupedSpaces,countBy,STATUS_META,OPEN_STATUSES,
     isStaleTask,isNoPickupTask,pickupFlag,isSpawnLessTask,spawnFlag,boardTruth,boardTruthCard,decisionAge,fmtAge,attentionQueue,snoozedAttention,
     acknowledgedAttention,
     mentorGateFor,teamNameOf,attentionRow,pageSettings,pageAlerts,
+    attentionListHtml,attentionVisibleCount,nextAttentionVisible,
     hourlyNewTasks,hourlyNewTasksCard,hourlyLabel,pageHome,homeAnalytics,
     kpiAnalyticsHtml,statusFunnelHtml,flowHealthHtml,teamThroughputRows,teamThroughputHtml,hourlyPeakData,hourlyPeakHtml,mentorAnalyticsRows,mentorProgressHtml,
     utilizationKpiHeadlineHtml,WIP_CAP_TRANSITIONAL,WIP_CAP_TARGET,
@@ -3871,6 +3940,42 @@ function attentionRow(it){
     ${it.ageMs!=null?` · age ${fmtAge(it.ageMs)}`:""}${it.dueAt?` · due ${fmtDate(it.dueAt)}`:""}</div>
     <div class="att-actions">${actions}</div>
     </div></div>`;
+}
+/* Needs Action paging (Claude review loop R30): Alerts page একসাথে
+   195 row × 2-3 icon button = main-এ 4.1k node। প্রথম 40টা দেখানো
+   হয়, কিন্তু critical কখনো লুকানো হয় না (queue severity-first, তাই
+   critical সবসময় prefix)। বাকিগুলো "Show more" দিয়ে +80 করে। */
+const ATT_PAGE_SIZE=40;
+function attentionVisibleCount(items,requested){
+  const total=items.length;
+  let crit=0; while(crit<total&&items[crit].severity==="critical") crit++;
+  return Math.min(total,Math.max(ATT_PAGE_SIZE,crit,num(requested)||0));
+}
+function nextAttentionVisible(current,total){
+  const shown=Math.max(ATT_PAGE_SIZE,num(current)||ATT_PAGE_SIZE);
+  return shown>=num(total)?ATT_PAGE_SIZE
+    :Math.min(num(total),shown+ATT_PAGE_SIZE*2);
+}
+function attentionListHtml(items,key){
+  const total=items.length;
+  const visible=attentionVisibleCount(items,state.attVisible[key]);
+  const rows=items.slice(0,visible).map(attentionRow).join("");
+  if(total<=ATT_PAGE_SIZE) return rows;
+  const remaining=total-visible;
+  const label=remaining?`Show ${Math.min(ATT_PAGE_SIZE*2,remaining)} more`:"Show less";
+  const detail=remaining?`${remaining} hidden`:`first ${ATT_PAGE_SIZE} only`;
+  const id=`att-list-${key}`;
+  return `<div class="att-list" id="${id}">${rows}</div>
+    <div class="done-more att-more">
+      <div class="done-more-meta" aria-live="polite">Showing ${visible} of ${total} · severity first</div>
+      <button type="button" class="done-more-btn" data-att-more="${esc(key)}"
+        data-att-total="${total}" data-att-shown="${visible}"
+        aria-expanded="${!remaining}" aria-controls="${id}"
+        aria-label="${label} items, ${detail}. Showing ${visible} of ${total}">
+        <span>${label}</span><span class="done-more-older">${detail}</span>
+        ${icon(remaining?"chevronDown":"chevronUp")}
+      </button>
+    </div>`;
 }
 function attentionCounts(q){
   const c={critical:0,high:0,medium:0};
@@ -8815,19 +8920,19 @@ function pageAlerts(D, now){
     <span class="pill sev-critical">${c.critical} critical</span>
     <span class="pill sev-high">${c.high} high</span>
     <span class="pill sev-medium">${c.medium} medium</span></p>
-    ${q.map(attentionRow).join("")}`
+    ${attentionListHtml(q,"queue")}`
     :emptyState(""+icon("party")+" Nothing needs action",
       "Nothing needs action right now.")}
   </div>
   ${snoozed.length?`<div class="card needs-card" style="margin-top:16px">
     <h2>${icon("clock")} Snoozed <span class="hint">(${snoozed.length})
     hidden until the snooze expires, then back in the queue automatically</span></h2>
-    ${snoozed.map(attentionRow).join("")}</div>`:""}
+    ${attentionListHtml(snoozed,"snoozed")}</div>`:""}
   ${acked.length?`<div class="card needs-card" style="margin-top:16px">
     <h2>${icon("check")} Acknowledged <span class="hint">(${acked.length})
     seen by Alex — out of the active count, back with Undo ack if needed;
     the underlying work still has to be resolved by its owner</span></h2>
-    ${acked.map(attentionRow).join("")}</div>`:""}`;
+    ${attentionListHtml(acked,"acked")}</div>`:""}`;
 }
 function pageAudit(D){
   return `<h1>${icon("receipt")} Audit Log</h1>
@@ -11002,13 +11107,13 @@ function brainInitEvents(){
   };
   document.addEventListener("pointerup",end);
   document.addEventListener("pointercancel",end);
-  document.addEventListener("wheel",e=>{
+  wheelZoom(".brain-viewport",e=>{
     const vp=e.target.closest&&e.target.closest(".brain-viewport");
     if(!vp||e.target.closest(".brain-detail")) return;
     e.preventDefault();
     const r=vp.getBoundingClientRect();
     brainZoomAt(e.clientX-r.left,e.clientY-r.top,e.deltaY<0?1.12:1/1.12);
-  },{passive:false});
+  });
   document.addEventListener("keydown",e=>{
     if(e.target&&e.target.id==="evidence-q"&&e.key==="Enter"){
       evidenceState.q=e.target.value;
@@ -11105,7 +11210,7 @@ function routeChunkDeps(){
   return {esc,icon,isReadOnlyView,quickDispatchHtml,
     routeChunkGateHtml,readOnlyGuard,render,toast,loadData,
     emptyState,fmtDate,fmtStopwatch,stopwatchHtml,STATUS_META,
-    ACTIVE_STATUSES,num,state,parseRoute,ago,avatar}; }
+    ACTIVE_STATUSES,num,state,parseRoute,ago,avatar,wheelZoom}; }
 function chunkImplFn(key,name){
   return function(){
     const impl=routeChunkImpl[key];
@@ -11283,7 +11388,7 @@ function pageOffice(D){
   Agent (read-only) get desks on the island — a desk shows
   “awaiting connection” until that agent is actually connected.
   3D engine: Three.js r160, vendored locally (MIT licence,
-  <a href="/THREE-LICENSE.txt" target="_blank" rel="noopener">licence text</a>);
+  <a class="office-licence-link" href="/THREE-LICENSE.txt" target="_blank" rel="noopener">licence text</a>);
   all models are procedural, built in code.</p>`;
 }
 
@@ -11897,12 +12002,12 @@ function mobileAppHead(route,D,k,badges,curAgent){
 }
 let inlineStyleWorks=null;
 function render(){
+  queueMicrotask(()=>bindWheelZooms(document));
   // A foreground paint already consumes the latest live state.
   if(scrollDeferTimer!==null){
     clearTimeout(scrollDeferTimer); scrollDeferTimer=null;
     scrollDeferFirstAt=0;
   }
-  AVATAR_SPRITE.clear();
   kpisMemo=null; /* একই tick-এ data patch-এর পর render-ও fresh kpis */
   const D=state.data;
   if(!state.authed||!D){ renderLogin(); return; }
@@ -12090,8 +12195,9 @@ function render(){
     .map(m=>m.thread_key));
   const savedWin={x:window.scrollX,y:window.scrollY};
   const kanbanFlip=captureKanbanFlip(sameRoute);
-  const sprite=AVATAR_SPRITE.size
-    ?`<svg data-avatar-sprite width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${[...AVATAR_SPRITE.values()].join("")}</defs></svg>`:"";
+  /* R33: persistent sprite — new symbols land before the DOM swap,
+     so no <use> ever points at a missing id. */
+  flushAvatarSprite();
   captureNumberSnapshot();
   /* Perf Phase 1 (F1): same-route live update-এ পুরো shell
      innerHTML নয় — sidebar/topbar/bottom-nav DOM বেঁচে থাকে
@@ -12104,7 +12210,7 @@ function render(){
   if(sameRoute&&oldShell&&!state.modalTask&&!state.navOpen){
     try{
       const tpl=document.createElement("template");
-      tpl.innerHTML=sprite+html;
+      tpl.innerHTML=html;
       const frag=tpl.content;
       const newShell=frag.querySelector(".shell");
       /* Overlay guard (checker FAIL fix): bell/agent menu/drawer/
@@ -12165,21 +12271,11 @@ function render(){
           if(bellBtn) bellBtn.appendChild(newBell); }
         const stamp=appEl.querySelector("[data-generated-at]");
         if(stamp) stamp.textContent=fmtDate(D.generated_at);
-        /* Avatar sprite sync (bug: region swap-এ নতুন avatar-এর
-           <defs> বসত না, SSE-তে নতুন agent এলে ছবি ফাঁকা)। */
-        /* :scope DocumentFragment-এ match করে না — children খুঁজি। */
-        const spriteOf=root=>[...root.children]
-          .find(c=>c.matches("svg[data-avatar-sprite]"))||null;
-        const oldSp=spriteOf(appEl), newSp=spriteOf(frag);
-        if(oldSp&&newSp){
-          if(oldSp.outerHTML!==newSp.outerHTML) oldSp.replaceWith(newSp); }
-        else if(oldSp) oldSp.remove();
-        else if(newSp) appEl.prepend(newSp);
         regionSwapped=true;
       }
     }catch(e){ regionSwapped=false; }
   }
-  if(!regionSwapped) appEl.innerHTML=sprite+html;
+  if(!regionSwapped) appEl.innerHTML=html;
   /* Layout minimize/drag (Alex 2026-12-06 22:56): saved
      order/minimize paint-এর আগেই synchronous বসে — SSE
      re-render-এ flicker/scroll jump নয়। */
@@ -13310,13 +13406,14 @@ if(typeof window!=="undefined"){
      main scroll-এর পর class অনুপস্থিত)। Capture-phase document
      listener main + window দুটোই ধরে। Passive, layout পড়ে না।
      lastScrollAt background render defer-এও লাগে (নিচে)। */
-  let scrollPauseTimer=null;
+  /* R32: আগে এখানে <html>-এ is-scrolling class toggle হত — scroll
+     শুরু/থামা (wheel-এর প্রতিটা 150ms বিরতি) প্রতিবার পুরো document
+     style recalc (`html.is-scrolling *`) + card backdrop on/off-এ
+     layer re-raster = দৃশ্যমান হোঁচট। Animation সব compositor-only
+     (opacity/transform), আর scroll-content-এর blur স্থায়ীভাবে বাদ,
+     তাই toggle-এর দরকার নেই; শুধু background-render defer timestamp। */
   document.addEventListener("scroll",()=>{
     lastScrollAt=Date.now();
-    document.documentElement.classList.add("is-scrolling");
-    clearTimeout(scrollPauseTimer);
-    scrollPauseTimer=setTimeout(()=>
-      document.documentElement.classList.remove("is-scrolling"),150);
   },{passive:true,capture:true});
   window.__adibaConn=()=>state.conn; // proof/monitoring hook
 }
@@ -13417,14 +13514,14 @@ function init(){
   };
   document.addEventListener("pointerup",orgPointerEnd);
   document.addEventListener("pointercancel",orgPointerEnd);
-  document.addEventListener("wheel",e=>{
+  wheelZoom(".org-viewport",e=>{
     const vp=e.target.closest&&e.target.closest(".org-viewport");
     if(!vp||e.target.closest(".org-detail-panel")) return;
     e.preventDefault();
     const r=vp.getBoundingClientRect();
     orgZoomAt(e.clientX-r.left,e.clientY-r.top,
       e.deltaY<0?1.12:1/1.12);
-  },{passive:false});
+  });
   document.addEventListener("keydown",e=>{
     const vp=e.target.closest&&e.target.closest(".org-viewport");
     if(!vp) return;
@@ -13485,14 +13582,14 @@ function init(){
   };
   document.addEventListener("pointerup",kanbanPointerEnd);
   document.addEventListener("pointercancel",kanbanPointerEnd);
-  document.addEventListener("wheel",e=>{
+  wheelZoom(".kanban-viewport",e=>{
     const vp=e.target.closest&&e.target.closest(".kanban-viewport");
     if(!vp) return;
     e.preventDefault();
     const r=vp.getBoundingClientRect();
     kanbanZoomAt(e.clientX-r.left,e.clientY-r.top,
       e.deltaY<0?1.12:1/1.12);
-  },{passive:false});
+  });
   document.addEventListener("keydown",e=>{
     const vp=e.target.closest&&e.target.closest(".kanban-viewport");
     if(!vp) return;
@@ -13910,6 +14007,19 @@ function init(){
       render();
       const b=document.querySelector("[data-tl-more]");
       if(b) b.focus({preventScroll:true});
+      return; }
+    const attMore=e.target.closest("[data-att-more]");
+    if(attMore){ e.preventDefault(); e.stopPropagation();
+      const key=attMore.dataset.attMore;
+      const collapsing=num(attMore.dataset.attShown)>=num(attMore.dataset.attTotal);
+      state.attVisible[key]=nextAttentionVisible(
+        attMore.dataset.attShown,attMore.dataset.attTotal);
+      render();
+      const nextBtn=[...document.querySelectorAll("[data-att-more]")]
+        .find(btn=>btn.dataset.attMore===key);
+      if(nextBtn){ nextBtn.focus({preventScroll:true});
+        if(collapsing) nextBtn.scrollIntoView(
+          {block:"nearest",behavior:reducedMotion?"auto":"smooth"}); }
       return; }
     const kcolMore=e.target.closest("[data-kcol-more]");
     if(kcolMore){ e.preventDefault(); e.stopPropagation();
