@@ -2857,6 +2857,8 @@ STATIC_FILES = {
     "/": ("dashboard.html", "text/html; charset=utf-8"),
     "/board": ("dashboard.html", "text/html; charset=utf-8"),
     "/dashboard.css": ("dashboard.css", "text/css; charset=utf-8"),
+    "/dashboard-critical.css": ("dashboard-critical.css",
+                                "text/css; charset=utf-8"),
     "/dashboard.js": ("dashboard.js",
                       "application/javascript; charset=utf-8"),
     # Virtual Office Phase 1 (2026-12-05): lazy-loaded only on
@@ -3051,6 +3053,8 @@ STATIC_CACHE_CONTROL = {
     "dashboard.html": "public, max-age=0, must-revalidate",
     "dashboard.js": "public, max-age=30, stale-while-revalidate=120",
     "dashboard.css": "public, max-age=30, stale-while-revalidate=120",
+    "dashboard-critical.css":
+        "public, max-age=30, stale-while-revalidate=120",
     "office.js": "public, max-age=30, stale-while-revalidate=120",
     # Code-split chunk: unversioned short cache, versioned (?v=hash)
     # URL immutable (niche _VERSIONED_ASSETS) — office.js dhancha.
@@ -3216,7 +3220,8 @@ def _static_entry(fname):
 # serve-এর সময় asset URL-এ content-hash (?v=<sha12>) বসে; HTML নিজে
 # max-age=0 revalidate হয় বলে নতুন deploy-এ browser নতুন URL পায়,
 # পুরনো cache অপ্রাসঙ্গিক। Versioned URL immutable cache পায়।
-_VERSIONED_ASSETS = ("dashboard.js", "dashboard.css", "adiba-avatar.webp",
+_VERSIONED_ASSETS = ("dashboard.js", "dashboard.css",
+                     "dashboard-critical.css", "adiba-avatar.webp",
                      "voice-call.js", "voice-call.css", "office.js",
                      "presence-anim.js", "presence-anim.css",
                      "chunk-learning-data.js",

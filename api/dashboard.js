@@ -13088,6 +13088,15 @@ function init(){
   /* Perf (2026-12-06 superfast): voice-call.css async inject —
      call overlay-র style dashboard first paint আটকাবে না।
      Boot-এই load শুরু, call screen খোলার আগেই পৌঁছায়। */
+  /* Perf css-split: full dashboard.css async inject — critical
+     sheet paints shell/home, lazy sheet restores full cascade. */
+  if(typeof document!=="undefined"&&document.head
+     &&!document.querySelector('link[data-dashboard-css]')){
+    const dc=document.createElement("link");
+    dc.rel="stylesheet"; dc.dataset.dashboardCss="1";
+    dc.href=assetUrl("asset-dashboard-css","/dashboard.css");
+    document.head.appendChild(dc);
+  }
   if(typeof document!=="undefined"&&document.head
      &&!document.querySelector('link[data-voice-call-css]')){
     const vc=document.createElement("link");
