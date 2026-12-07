@@ -1,2 +1,2 @@
 node_modules/
-dist/
+# dist/ is committed on purpose: verify_deploy syncs it, app.py serves ?ui=v2

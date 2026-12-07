@@ -14,8 +14,8 @@ Auto-extracted from code at main HEAD. Rule: a route switches old->new only when
 - `#/devices` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/finance` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/goal` | old: api/dashboard.js | new: - | e2e: - | todo
-- `#/home` | old: api/dashboard.js | new: web/src/Home.tsx (shell web/src/App.tsx, tokens web/src/tokens.css) | e2e: web/tests/home-parity.test.mjs | ported (visual diff pending checker)
-- `#/kanban` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/home` | old: api/dashboard.js | new: web/src/Home.tsx (shell web/src/App.tsx, tokens web/src/tokens.css) | e2e: web/tests/home-parity.test.mjs | ported (visual diff pending checker; ?ui=v2 serve route live in app.py, no hardcoded fallback)
+- `#/kanban` | old: api/dashboard.js | new: web/src/Kanban.tsx | e2e: web/tests/kanban-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, drag/detail/filters beyond team stay old UI)
 - `#/learning` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/mama` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/mentor-discovery` | old: api/dashboard.js | new: - | e2e: - | todo

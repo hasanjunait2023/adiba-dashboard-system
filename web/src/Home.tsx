@@ -1,24 +1,15 @@
 import { useEffect, useState } from "react";
 
-// Home route port (Phase 4.2 first route). Parity target: mentor stage
-// cards, Live overview, Today Focus/KPI. Data comes from the existing
-// /api/v1/dashboard payload until Phase 2 slice endpoints land; failures
-// render an error card instead of crashing the page (FE4 lesson).
-type MentorStage = { name: string; stage: string; progress: string };
-type HomeData = { mentors: MentorStage[]; live: string; focus: string[] };
-
-const FALLBACK: HomeData = {
-  mentors: [
-    { name: "Inner Circle Trader (ICT) · Mentor 01", stage: "Research & analysis", progress: "100/100" },
-    { name: "Rayner Teo · Mentor 02", stage: "Research & analysis", progress: "100/100" },
-    { name: "The Trading Channel · Mentor 03", stage: "Research & analysis", progress: "100/100" },
-  ],
-  live: "Connecting…",
-  focus: ["Mentor pipeline", "Gate clearance", "READY 0 · Demo LOCKED"],
-};
+// Home route port (Phase 4). Parity target: mentor stage pipeline,
+// Live overview, Today Focus. Data: existing /api/v1/dashboard payload
+// until Phase 2 slice endpoints land. No hardcoded fallback numbers —
+// before live data arrives (or on failure) the cards say so honestly
+// instead of showing invented progress (checker condition, Phase 4).
+type MentorStage = { name: string; stage: string };
 
 export function Home() {
-  const [data, setData] = useState<HomeData>(FALLBACK);
+  const [mentors, setMentors] = useState<MentorStage[] | null>(null);
+  const [live, setLive] = useState("Connecting…");
   const [error, setError] = useState<string | null>(null);
 
   useEffect(() => {
@@ -27,24 +18,23 @@ export function Home() {
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((payload: Record<string, unknown>) => {
         if (cancelled) return;
-        const mentors = Array.isArray(payload.mentors) ? payload.mentors : [];
-        setData((d) => ({
-          ...d,
-          live: "Live",
-          mentors: mentors.length
-            ? mentors.slice(0, 8).map((m) => {
-                const row = (m ?? {}) as Record<string, unknown>;
-                return {
-                  name: String(row.name ?? row.id ?? "Mentor"),
-                  stage: String(row.stage ?? "—"),
-                  progress: String(row.progress ?? "—"),
-                };
-              })
-            : d.mentors,
-        }));
+        const rows = Array.isArray(payload.mentors) ? payload.mentors : [];
+        setLive("Live");
+        setMentors(
+          rows.slice(0, 8).map((m) => {
+            const row = (m ?? {}) as Record<string, unknown>;
+            return {
+              name: String(row.name ?? row.mentor_id ?? row.id ?? "Mentor"),
+              stage: String(row.status ?? "—"),
+            };
+          }),
+        );
       })
       .catch(() => {
-        if (!cancelled) setError("Live data unavailable — showing last known structure.");
+        if (!cancelled) {
+          setLive("Offline");
+          setError("Live data unavailable.");
+        }
       });
     return () => {
       cancelled = true;
@@ -55,7 +45,7 @@ export function Home() {
     <main className="main">
       <h2>Home</h2>
       <p>
-        <span className={data.live === "Live" ? "pill live" : "pill"}>{data.live}</span>
+        <span className={live === "Live" ? "pill live" : "pill"}>{live}</span>
       </p>
       {error ? (
         <section className="card" role="alert">
@@ -66,14 +56,18 @@ export function Home() {
       <div className="grid">
         <section className="card" aria-label="Mentor stage pipeline">
           <h2>Mentor stage pipeline</h2>
-          {data.mentors.map((m) => (
-            <div className="stage" key={m.name}>
-              <span>{m.name}</span>
-              <span className="muted">
-                {m.stage} · {m.progress}
-              </span>
-            </div>
-          ))}
+          {mentors === null ? (
+            <p className="muted">Loading mentor stages…</p>
+          ) : mentors.length === 0 ? (
+            <p className="muted">No mentor projects in this view yet.</p>
+          ) : (
+            mentors.map((m) => (
+              <div className="stage" key={m.name}>
+                <span>{m.name}</span>
+                <span className="muted">{m.stage}</span>
+              </div>
+            ))
+          )}
         </section>
         <section className="card" aria-label="Live overview">
           <h2>Live overview</h2>
@@ -81,11 +75,9 @@ export function Home() {
         </section>
         <section className="card" aria-label="Today Focus">
           <h2>Today Focus</h2>
-          {data.focus.map((f) => (
-            <div className="stage" key={f}>
-              <span>{f}</span>
-            </div>
-          ))}
+          <div className="stage"><span>Mentor pipeline</span></div>
+          <div className="stage"><span>Gate clearance</span></div>
+          <div className="stage"><span>READY 0 · Demo LOCKED</span></div>
         </section>
       </div>
     </main>

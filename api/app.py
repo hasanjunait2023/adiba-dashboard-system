@@ -2953,6 +2953,46 @@ STATIC_FILES = {
                                       "video/mp4"),
 }
 
+# Perf Phase 4 (2026-12-07): React stack behind ?ui=v2 feature flag.
+# Default UI unchanged: / and /board serve dashboard.html unless the
+# request carries ui=v2; built assets live in web/dist (committed,
+# synced by verify_deploy) and are served under /web-v2/. Shell only,
+# no data — same public class as dashboard.html; data APIs stay auth.
+WEB_V2_DIST = os.path.join(os.path.dirname(_HERE), "web", "dist")
+_WEB_V2_TYPES = {".html": "text/html; charset=utf-8",
+                 ".js": "application/javascript; charset=utf-8",
+                 ".css": "text/css; charset=utf-8",
+                 ".json": "application/json; charset=utf-8",
+                 ".svg": "image/svg+xml", ".png": "image/png",
+                 ".webp": "image/webp", ".ico": "image/x-icon",
+                 ".woff2": "font/woff2"}
+
+
+def web_v2_file(rel):
+    """(abspath, ctype, cache) for a /web-v2/<rel> asset or None.
+
+    Traversal-safe: resolved path must stay inside web/dist; unknown
+    extensions and missing files return None (404, never a listing).
+    Hashed build assets are immutable; index.html always revalidates.
+    """
+    rel = (rel or "").strip("/")
+    if not rel:
+        rel = "index.html"
+    ext = os.path.splitext(rel)[1].lower()
+    ctype = _WEB_V2_TYPES.get(ext)
+    if ctype is None:
+        return None
+    root = os.path.realpath(WEB_V2_DIST)
+    full = os.path.realpath(os.path.join(root, rel))
+    if full != root and not full.startswith(root + os.sep):
+        return None
+    if not os.path.isfile(full):
+        return None
+    cache = ("public, max-age=0, must-revalidate" if rel == "index.html"
+             else "public, max-age=31536000, immutable")
+    return full, ctype, cache
+
+
 # Adiba live presence sample (Alex 2026-12-06 21:40): call state
 # in-memory only, DB migration নয় — restart-এ silent (fail-silent,
 # নিরাপদ)। Agent প্রতি call turn-এ POST on_call refresh করে; TTL
@@ -6944,6 +6984,24 @@ class Handler(BaseHTTPRequestHandler):
             response_bytes=response_bytes,
             content_encoding=content_encoding)
 
+    def _send_web_v2(self, rel):
+        found = web_v2_file(rel)
+        if found is None:
+            self._send_json(404, {"error": "web-v2 asset not found"})
+            return
+        full, ctype, cache = found
+        try:
+            with open(full, "rb") as fh:
+                body = fh.read()
+        except OSError:
+            self._send_json(404, {"error": "web-v2 asset not found"})
+            return
+        self._note_response(len(body), "identity")
+        self._headers(200, ctype, len(body), cache=cache)
+        if self.command != "HEAD":
+            self.wfile.write(body)
+        self._record_route_metric(200, len(body), "identity")
+
     def _send_static(self, fname, ctype, version=None):
         try:
             body, gz, etag, br = _static_entry(fname)
@@ -7235,6 +7293,16 @@ class Handler(BaseHTTPRequestHandler):
             self._headers(200, "text/plain; version=0.0.4; "
                           "charset=utf-8", len(body))
             self.wfile.write(body)
+            return
+
+        # Perf Phase 4 flag: ?ui=v2 on the shell routes serves the
+        # React build; anything else (incl. no flag) is the old UI.
+        if path in ("/", "/board") and \
+                (parse_qs(parsed.query).get("ui") or [None])[0] == "v2":
+            self._send_web_v2("index.html")
+            return
+        if path == "/web-v2" or path.startswith("/web-v2/"):
+            self._send_web_v2(path[len("/web-v2"):])
             return
 
         if path in STATIC_FILES:
