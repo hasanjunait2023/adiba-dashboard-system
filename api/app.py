@@ -2759,15 +2759,17 @@ DASH_SLICES = {
              "hourly_task_counts", "daily_task_counts", "mentors",
              "mentor_gates", "mentor_resource_ledger", "teams",
              "counts"),
-    "kanban": ("spaces", "lists", "tasks", "teams", "counts"),
+    "kanban": ("spaces", "lists", "tasks", "teams",
+               "headline_counts", "counts"),
     "timeline": ("tasks", "counts"),
     "decisions": ("decision_requests", "decision_responses",
                   "headline_counts", "counts"),
     "chats": ("chat_threads", "chat_messages", "agent_presence",
               "counts"),
-    "agents": ("teams", "agent_presence", "counts"),
+    "agents": ("teams", "agent_presence", "tasks", "counts"),
     "projects": ("spaces", "lists", "tasks", "mentors",
-                 "mentor_gates", "engines", "teams", "counts"),
+                 "mentor_gates", "engines", "teams",
+                 "decision_requests", "counts"),
 }
 # Hub (cross_tasks/tenant_overview/agent_cards) শুধু এই slice-এ;
 # বাকি slice-এ hub query-ই চলে না (CPU + byte দুটোই বাঁচে)।

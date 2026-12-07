@@ -87,3 +87,6 @@ body { margin: 0; background: var(--bg); color: var(--text); font-family: var(--
 .flow-notes li { border-left: 2px solid var(--border); padding-left: 10px; list-style: none; }
 .flow-notes li.is-branch { border-left-style: dashed; margin-left: 18px; }
 .done-list { display: grid; gap: 8px; padding-left: 18px; }
+
+/* Rest routes (KPI/Goal/Trading/Org/NextMoves/VoiceCalls): reuse card/grid/pill/bar tokens; table scroll wrapper. */
+.table-scroll { overflow-x: auto; }
