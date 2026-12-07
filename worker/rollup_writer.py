@@ -63,7 +63,7 @@ def refresh(conn, day=None):
 
 def main():
     conn = psycopg2.connect(
-        host=os.environ.get("PGHOST", "127.0.0.1"),
+        host=os.environ.get("PGHOST", "/var/run/postgresql"),
         port=os.environ.get("PGPORT", "5432"),
         user=os.environ.get("PGUSER", "adiba_api"),
         dbname=os.environ.get("PGDATABASE", "adiba_system"))
