@@ -5976,7 +5976,8 @@ def cross_tenant_filter_error(principal, qs):
                if wanted]
     if (principal["kind"] != "owner"
             and any(wanted != principal["tenant"]
-                    for _, wanted in present)):
+                    and not (param == "owner" and wanted == "own")
+                    for param, wanted in present)):
         return 403, {"error": "scope_denied",
                      "required_scope": "read:all"}
     if present:
@@ -6009,7 +6010,8 @@ def list_filter_error(principal, qs):
                if wanted]
     if (principal["kind"] != "owner"
             and any(wanted != principal["tenant"]
-                    for _, wanted in present)):
+                    and not (param == "owner" and wanted == "own")
+                    for param, wanted in present)):
         return 403, {"error": "scope_denied",
                      "required_scope": "read:all"}
     if present:
@@ -6035,7 +6037,7 @@ def owner_param_error(principal, qs):
     present = [wanted for wanted in (qs.get("owner") or [])
                if wanted]
     if (principal["kind"] != "owner"
-            and any(wanted != principal["tenant"]
+            and any(wanted != principal["tenant"] and wanted != "own"
                     for wanted in present)):
         return 403, {"error": "scope_denied",
                      "required_scope": "read:all"}
@@ -6064,7 +6066,8 @@ def background_jobs_filter_error(principal, qs):
                if wanted]
     if (principal["kind"] != "owner"
             and any(wanted != principal["tenant"]
-                    for _, wanted in present)):
+                    and not (param == "owner" and wanted == "own")
+                    for param, wanted in present)):
         return 403, {"error": "scope_denied",
                      "required_scope": "read:all"}
     if present:

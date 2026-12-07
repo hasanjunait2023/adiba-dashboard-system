@@ -314,13 +314,15 @@ class TestOwnerParamGuard(unittest.TestCase):
         for query in ("owner=sara", "owner=sara&status=pending",
                       "owner=hermes&owner=sara",
                       "owner=sara&owner=hermes",
-                      "to_tenant=hermes&owner=sara"):
+                      "to_tenant=hermes&owner=sara",
+                      "owner=own&owner=sara"):
             status, payload = self.cross(self.agent, query)
             self.assertEqual(status, 403, query)
             self.assertEqual(payload["error"], "scope_denied")
 
     def test_cross_owner_own_and_owner_400(self):
         for principal, query in ((self.agent, "owner=hermes"),
+                                 (self.agent, "owner=own"),
                                  (self.owner, "owner=sara"),
                                  (self.owner, "owner=adiba")):
             status, payload = self.cross(principal, query)
@@ -336,6 +338,7 @@ class TestOwnerParamGuard(unittest.TestCase):
 
     def test_board_brain_owner_own_and_owner_400(self):
         for principal, query in ((self.agent, "owner=hermes"),
+                                 (self.agent, "owner=own"),
                                  (self.owner, "owner=sara")):
             status, payload = self.board_brain(principal, query)
             self.assertEqual(status, 400, query)

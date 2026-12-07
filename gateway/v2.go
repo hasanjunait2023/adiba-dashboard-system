@@ -151,7 +151,7 @@ func ownerParamGuard(w http.ResponseWriter, r *http.Request,
 	}
 	if p.Kind != "owner" {
 		for _, v := range present {
-			if v != p.Tenant {
+			if v != p.Tenant && v != "own" {
 				writeJSON(w, 403, map[string]any{
 					"error": "scope_denied", "required_scope": "read:all"})
 				return true
