@@ -5074,6 +5074,9 @@ function kpiAnalyticsHtml(D){
    Open-state (2026-12-06): stable foldKey থাকলে state.homeFoldOpen
    থেকে open restore হয় — live re-render-এ খোলা fold বন্ধ হয় না।
    Key ছাড়া call আগের মতোই default closed (backward compatible)। */
+/* শুধু ভারী list fold lazy (Running now = সব running task-এর
+   table, Recent chain); ছোট strip-গুলো আগের মতো সবসময় DOM-এ। */
+const HOME_FOLD_LAZY=new Set(["running","chain"]);
 function homeFold(title,count,body,foldKey){
   if(!body||!String(body).trim()) return "";
   const open=!!(foldKey&&state.homeFoldOpen
@@ -5084,7 +5087,11 @@ function homeFold(title,count,body,foldKey){
     +`<span class="home-fold-title">${title}</span>`
     +(count!=null?` <span class="hint">(${count})</span>`:"")
     +`<span class="home-fold-chev" aria-hidden="true"></span></summary>`
-    +`<div class="home-fold-body">${body}</div></details>`;
+    /* Perf (review loop): বন্ধ fold-এর body DOM-এ নয় — Running now
+       table একাই 2.6k node লুকিয়ে parse/style হতো। খুললে toggle
+       handler render() ডাকে, তখন body বসে (state.homeFoldOpen)। */
+    +(open||!HOME_FOLD_LAZY.has(foldKey)?`<div class="home-fold-body">${body}</div>`
+      :`<div class="home-fold-body" data-fold-lazy></div>`)+`</details>`;
 }
 function homeFoldStateForTest(patch){
   if(patch) state.homeFoldOpen=Object.assign({},patch);
@@ -13597,6 +13604,8 @@ function init(){
     if(!el||!el.dataset||!el.dataset.homeFold) return;
     if(el.open) state.homeFoldOpen[el.dataset.homeFold]=true;
     else delete state.homeFoldOpen[el.dataset.homeFold];
+    if(el.open&&el.querySelector(":scope>.home-fold-body[data-fold-lazy]"))
+      render();
   },true);
   document.addEventListener("click",async e=>{
     /* Avatar agent switcher: avatar click = menu toggle; menu-র

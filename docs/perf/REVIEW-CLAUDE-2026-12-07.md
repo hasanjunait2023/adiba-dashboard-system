@@ -187,3 +187,9 @@ Browser: 120 → 360 rows (kept across a live re-render) → collapse to 120, fo
 | R28 | ui_audit "clipped" counted `.sr-only` labels, which are visually hidden by design: 4–5 false positives on every page. | The harness skips `.sr-only`. Real clipped text across 35 routes × 3 viewports: **0**. |
 
 ui_audit: 0 errors, 0 overflow, 0 empty, 0 clipped. 3 small taps remain on mobile (down from about 50 before R25). JS 98/102.
+
+## Loop round 14: Home closed heavy folds lazy
+
+| # | Finding | Fix |
+|---|---|---|
+| R29 | Home "Running now" (a table of every running task) sits in a `<details>` fold that is **closed by default**, yet its body was always in the DOM: 2,608 hidden nodes parsed and styled on every Home render. | Closed `running` and `chain` folds render an empty `data-fold-lazy` body. Opening the fold (the toggle handler) calls `render()`, and the body comes from `state.homeFoldOpen`. Small strip folds stay eager, because existing tests rely on their content. The summary count is unchanged. Home default DOM went from **6,363 to 3,666**. Browser: open → 84 rows, re-render keeps them open, close then re-render → lazy again, 0 errors. `tests/test_home_fold_lazy.js`. |
