@@ -15,6 +15,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"log"
 	"net/http"
 	"regexp"
 	"strconv"
@@ -270,12 +271,14 @@ func (s *server) tasksV2(w http.ResponseWriter, r *http.Request) {
 	defer cancel()
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
+		log.Printf("v2 tasks begin error: %v", err)
 		writeJSON(w, 503, map[string]any{"error": "db unavailable"})
 		return
 	}
 	defer tx.Rollback(ctx)
 	if _, err := tx.Exec(ctx,
 		"SET LOCAL statement_timeout = '3s'"); err != nil {
+		log.Printf("v2 tasks timeout-set error: %v", err)
 		writeJSON(w, 503, map[string]any{"error": "db unavailable"})
 		return
 	}
@@ -285,6 +288,7 @@ func (s *server) tasksV2(w http.ResponseWriter, r *http.Request) {
 		actor = "Alex"
 	}
 	if err := setTenantContext(ctx, tx, tenantCtx, actor, ownerView); err != nil {
+		log.Printf("v2 tasks context error: %v", err)
 		writeJSON(w, 503, map[string]any{"error": "db unavailable"})
 		return
 	}
@@ -309,10 +313,12 @@ func (s *server) tasksV2(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if err != nil {
+		log.Printf("v2 tasks db error view=%s: %v", view, err)
 		writeJSON(w, 503, map[string]any{"error": "db unavailable"})
 		return
 	}
 	if err := tx.Commit(ctx); err != nil {
+		log.Printf("v2 tasks commit error: %v", err)
 		writeJSON(w, 503, map[string]any{"error": "db unavailable"})
 		return
 	}
@@ -355,6 +361,9 @@ func openPool(ctx context.Context, dsn string) (*pgxpool.Pool, error) {
 	if err != nil {
 		return nil, err
 	}
+	// PgBouncer transaction pooling-এ prepared statement cache ভাঙে
+	// (SQLSTATE 26000) — simple protocol বাধ্যতামূলক।
+	cfg.ConnConfig.DefaultQueryExecMode = pgx.QueryExecModeSimpleProtocol
 	cfg.MaxConns = 10 // pgbouncer pool_size=10-এর সঙ্গে মিলিয়ে
 	cfg.MinConns = 1
 	cfg.MaxConnLifetime = 30 * time.Minute
