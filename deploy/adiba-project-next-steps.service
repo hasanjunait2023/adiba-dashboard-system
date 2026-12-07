@@ -1,0 +1,11 @@
+[Unit]
+Description=Project Next Steps auto-planning (reconcile + gate proposals, Alex 2026-12-05)
+After=network.target postgresql.service
+
+[Service]
+Type=oneshot
+User=adiba
+Group=adiba
+ExecStart=/usr/bin/python3 /opt/adiba-backend/worker/project_next_steps_generate.py
+NoNewPrivileges=true
+PrivateTmp=true

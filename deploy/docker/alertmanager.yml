@@ -1,0 +1,26 @@
+# Alertmanager route (Alex approval 2026-12-05 18:34 +06, task 2/3).
+# All alerts -> local webhook receiver (127.0.0.1:9095, adiba user):
+#   firing  -> board task (blocked = dashboard Needs Action) + JSONL log;
+#              critical also -> dashboard Alerts thread message.
+#   resolved -> log + chain event (+ Alerts thread note for critical).
+# No external credential here; localhost only. Muse side chat
+# ('অ্যালার্ট') has no VPS API — Adiba/heartbeat relays critical there
+# (standing decision: critical alerts not in main chat).
+route:
+  receiver: adiba-webhook
+  group_by: [alertname, severity]
+  group_wait: 30s
+  group_interval: 5m
+  repeat_interval: 4h
+  routes:
+    - matchers:
+        - severity="test"
+      receiver: adiba-webhook
+      group_wait: 5s
+      group_interval: 1m
+      repeat_interval: 1h
+receivers:
+  - name: adiba-webhook
+    webhook_configs:
+      - url: http://127.0.0.1:9095/alert
+        send_resolved: true

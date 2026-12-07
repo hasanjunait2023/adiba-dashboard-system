@@ -1,0 +1,202 @@
+[
+  {
+    "path": "api/adiba-avatar.webp",
+    "bytes": 21584,
+    "sha256": "3c5891ced5bc6cfdef99697dbfb1a9ede2a9de718a6811d2fbe05203e54914cf"
+  },
+  {
+    "path": "api/icon-192.png",
+    "bytes": 50994,
+    "sha256": "8f12c1025aa6ce493fcdb847c52b82c7056cae9da4e29bf8703a93be0fa13ddf"
+  },
+  {
+    "path": "api/icon-512.png",
+    "bytes": 285112,
+    "sha256": "4790e35cae3f4a67c655e9c9e0fbf5e3eb074b4ea450609ee6fc7a265a23e1a2"
+  },
+  {
+    "path": "api/icon-maskable-512.png",
+    "bytes": 199254,
+    "sha256": "318eb31cc4b12ebbb756d37ff9b97fcbe668e623e345a2f16373f323e18aee2b"
+  },
+  {
+    "path": "api/apple-touch-icon.png",
+    "bytes": 45435,
+    "sha256": "365392426c4533732bace02cdc17fa123f6df2b9d29bd1f679ee0822650fd9d6"
+  },
+  {
+    "path": "api/ceo-cabin-desk.glb",
+    "bytes": 437344,
+    "sha256": "9a7b41a1da6d5e922793d2c9fb5e1c8f48401a92c76bfe1a2ed000ae2e067209"
+  },
+  {
+    "path": "api/Geist-Variable.woff2",
+    "bytes": 69760,
+    "sha256": "2ffebe993e969069a9789d15164b7715d42491b5835516c5e3b935d5f81b05f1"
+  },
+  {
+    "path": "api/GeistMono-Variable.woff2",
+    "bytes": 71596,
+    "sha256": "afaacc4c5fbba89d2ebf7a02dc4070208540874592a5504d57175782fe893101"
+  },
+  {
+    "path": "api/mentor-bob-volman.webp",
+    "bytes": 14862,
+    "sha256": "01841c1e314630d33b4327e102f8efc5b9f19d0fd4dfd334e3eff74fdb32bebc"
+  },
+  {
+    "path": "api/mentor-brad-goh.webp",
+    "bytes": 11848,
+    "sha256": "ecbd2c63ae51aa19f536b0ac3582c295d67e13b563969c50f2f13d3c304ac3cb"
+  },
+  {
+    "path": "api/mentor-daviddtech.webp",
+    "bytes": 10220,
+    "sha256": "e9bbca81c09a33e2bd25a67125e385957037c4f71af88268ddd9fc5d1649bd18"
+  },
+  {
+    "path": "api/mentor-kevin-davey.webp",
+    "bytes": 39550,
+    "sha256": "0554f68105583fe86259747a47925ebdcf49ee204f090a7715a1ce0652f6c47b"
+  },
+  {
+    "path": "api/mentor-lance-beggs.webp",
+    "bytes": 9588,
+    "sha256": "67c85af4fcd1d18be86efbb6f299314b1a0f055218da8dfe66a5739ae13c44c0"
+  },
+  {
+    "path": "api/mentor-secret-mindset.webp",
+    "bytes": 4052,
+    "sha256": "985e1ffbbae6a8d3eae8c0b494b9f4cf7c198610671cd1c89f0b0d73f2a3cd10"
+  },
+  {
+    "path": "api/mentor-smart-risk.webp",
+    "bytes": 15366,
+    "sha256": "d214464ee7d15195888841e0d5b465084680ad6e8a43e0d7eed0ddd2adf866ff"
+  },
+  {
+    "path": "api/mentor-smb-capital.webp",
+    "bytes": 18568,
+    "sha256": "4ac2887b81760870f39842791b44d85f5d156f64aef040695bac6985c20287d7"
+  },
+  {
+    "path": "api/mentor-tom-hougaard.webp",
+    "bytes": 11026,
+    "sha256": "7f95cff04b7082ec11c2490187039fa94a9ecabf5de20424015f90ee9a873949"
+  },
+  {
+    "path": "api/mentor-trader-dale.webp",
+    "bytes": 11880,
+    "sha256": "ca446696ff0c0a9bedbd2749cdb8d82768a9a60d9aef5a7929ad0c9fd4e66b21"
+  },
+  {
+    "path": "api/mentor-al-brooks.webp",
+    "bytes": 7298,
+    "sha256": "988a2bc0e0b828cc90d1f5036073da724202d6f306c4bef922421e1ae8059b19"
+  },
+  {
+    "path": "api/mentor-linda-raschke.webp",
+    "bytes": 8278,
+    "sha256": "6526b7eaf9e763f0cac9959c88a3596b409c6160faf441eebdd05468fe9f0773"
+  },
+  {
+    "path": "api/mentor-trading-rush.webp",
+    "bytes": 4506,
+    "sha256": "60ca7f62f0579a4c477bd0b0f57d3fa71400b6e53d392c644974ccb10e9fd3d6"
+  },
+  {
+    "path": "api/mentor-andrew-aziz.webp",
+    "bytes": 35818,
+    "sha256": "7c5d77087a05a4a41561ce8581775cd2d0b4366861c11d0bfed0f34b60ebcadc"
+  },
+  {
+    "path": "api/mentor-anna-coulling.webp",
+    "bytes": 27142,
+    "sha256": "22257e4bb1abe2d83b43ef47dc082609e86c0343d77d86af21f33d0920fa0a08"
+  },
+  {
+    "path": "api/mentor-andrew-aziz-v2.webp",
+    "bytes": 35818,
+    "sha256": "7c5d77087a05a4a41561ce8581775cd2d0b4366861c11d0bfed0f34b60ebcadc"
+  },
+  {
+    "path": "api/mentor-anna-coulling-v2.webp",
+    "bytes": 27142,
+    "sha256": "22257e4bb1abe2d83b43ef47dc082609e86c0343d77d86af21f33d0920fa0a08"
+  },
+  {
+    "path": "api/adiba-presence-poster.webp",
+    "bytes": 314098,
+    "sha256": "d516d5641629d1156d9e7556ff2f3b16e36f1fc3fa738b9e3193dfd11e7b4b0b"
+  },
+  {
+    "path": "api/adiba-presence-idle.mp4",
+    "bytes": 634705,
+    "sha256": "e2f9824f5ea715e2b1cac985d6363428f2e78575c817a5560cd5e348f8fb1721"
+  },
+  {
+    "path": "api/adiba-presence-working.mp4",
+    "bytes": 434592,
+    "sha256": "86572d182483f70a5ee9894419ae6dc7c78ac223f8ea3c968419c04dcb0f9617"
+  },
+  {
+    "path": "api/adiba-presence-making.mp4",
+    "bytes": 349198,
+    "sha256": "d143de7847fb24ff1b21a33f63b1e1fc6959a3ed5efd0f43fb6bb9ce8399b865"
+  },
+  {
+    "path": "api/adiba-presence-milestone.mp4",
+    "bytes": 720408,
+    "sha256": "4aae3693a12f130dd8f84fdddb1e01e3211f64fb51861eaaba20e226f9505513"
+  },
+  {
+    "path": "api/mentor-01.webp",
+    "bytes": 12844,
+    "sha256": "38d63224515f4b4b8c59efdcf1769e6690c7417e391ff61d62f51384e01fad55"
+  },
+  {
+    "path": "api/mentor-02.webp",
+    "bytes": 9790,
+    "sha256": "54f05505ca2d9c56d3c602b57f5f0bde60a8ad1ed9b1f4bbaa7f36525f4c75af"
+  },
+  {
+    "path": "api/mentor-03.webp",
+    "bytes": 22986,
+    "sha256": "766cf9f83d0abb09078c1e661328ef347f55f27449673a385b6c82cccee1d0f8"
+  },
+  {
+    "path": "api/mentor-bob-volman-stage.webp",
+    "bytes": 9638,
+    "sha256": "a2ca7a57f6c5cba1e44a17ad3b62248f535bb742a788dd720810aac8758a1b4c"
+  },
+  {
+    "path": "api/mentor-brad-goh-stage.webp",
+    "bytes": 8368,
+    "sha256": "034cdd0ecdf64175c2d057f0041788a68cc5e03858a16061622f397f0eb1c16a"
+  },
+  {
+    "path": "api/mentor-daviddtech-stage.webp",
+    "bytes": 10134,
+    "sha256": "7d8117fc7a28ab9797ea629cd0e09be742faf8ae662918a1ca288c00b9042a85"
+  },
+  {
+    "path": "api/mentor-kevin-davey-stage.webp",
+    "bytes": 18460,
+    "sha256": "4d1b2782a52a2b66e328635f2de755fc9c44947956ae314a41832cce4c90db90"
+  },
+  {
+    "path": "api/mentor-trader-dale-stage.webp",
+    "bytes": 7780,
+    "sha256": "14e41d204482a00d522cfc5c81fea2b62398bb107776471e9be925d6a058330b"
+  },
+  {
+    "path": "api/mentor-jadecap-stage.webp",
+    "bytes": 13744,
+    "sha256": "4c0dd826ee26471603bcf10418c4611a26fd5cac3506165503bd2f0bb5e673b5"
+  },
+  {
+    "path": "api/mentor-secret-mindset-stage.webp",
+    "bytes": 3480,
+    "sha256": "e607e16fcfa8b06cbf4b7031eccecd81be7aae869b8c891ff012209c0c5b3150"
+  }
+]

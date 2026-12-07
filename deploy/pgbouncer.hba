@@ -1,0 +1,4 @@
+# শুধু OS user adiba_api (dashboard service) peer-auth-এ ঢুকবে।
+local adiba_system adiba_api peer
+local pgbouncer adiba_api peer
+local all all reject

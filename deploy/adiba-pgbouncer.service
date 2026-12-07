@@ -1,0 +1,29 @@
+[Unit]
+Description=Adiba PgBouncer (Unix socket, transaction pooling)
+After=network.target postgresql.service
+Wants=postgresql.service
+Before=adiba-backend-api.service
+
+[Service]
+Type=simple
+User=adiba_api
+Group=adiba_api
+RuntimeDirectory=adiba-pgbouncer
+RuntimeDirectoryMode=0770
+ExecStart=/usr/sbin/pgbouncer /etc/adiba-pgbouncer/pgbouncer.ini
+Restart=on-failure
+RestartSec=3
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=true
+ProtectControlGroups=true
+MemoryMax=128M
+CPUQuota=25%
+
+[Install]
+WantedBy=multi-user.target

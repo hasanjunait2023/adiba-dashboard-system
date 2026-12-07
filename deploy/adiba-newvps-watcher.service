@@ -1,0 +1,15 @@
+[Unit]
+Description=new_vps down watcher from old VPS (Alex 2026-12-05 23:52 +06)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+# root: /root/adiba-watcher-sync (VAPID কপি + subscription snapshot,
+# root-only) পড়তে হয়। Old->new কোনো credential নেই।
+ExecStart=/usr/bin/python3 /opt/adiba-watcher/newvps_down_watcher.py
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=read-only
+ReadWritePaths=/var/lib/adiba-watcher
+NoNewPrivileges=true

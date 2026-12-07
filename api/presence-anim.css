@@ -1,0 +1,171 @@
+/* Adiba live presence — small round avatar (Alex 2026-12-06
+   23:27/23:28 +06, superseding roaming 21:56 and full-body
+   frame 23:21): exactly like the Muse app, Adiba stays
+   inside a small round avatar at bottom-right, running the
+   exact live-avatar clips (byte-identical source, sha256 in
+   the test). No full body, no roaming, no frame. Scenario
+   cues (talking/phone/globe/thunder/computer) rotate inside
+   the circle. Honest footprint (checker 2026-12-06): the
+   video/poster/bolts are clipped inside the circle; halo,
+   phone wave and sparks are pointer-events:none glow that
+   extends a few px beyond the circle, inside/near the small
+   root footprint — glow only, no click or layout impact.
+   Clicks pass through except the x toggle and its other
+   side, the reopen button shown only while hidden.
+   On call: glow ring + pill "On call with Alex" + caption.
+   Silent: dim, "Not on call". Transform/opacity only.
+   Remove: delete this file + presence-anim.js + 2 lines in
+   dashboard.html (backups/presence-round-avatar-*). */
+.pa-root{position:fixed;right:16px;bottom:16px;width:132px;
+  z-index:9990;pointer-events:none;font-family:inherit;
+  color:#dbe7f5;display:flex;flex-direction:column;
+  align-items:center;gap:8px}
+.pa-root[hidden]{display:none}
+/* The round avatar itself */
+.pa-round{position:relative;width:84px;height:84px;flex:none}
+.pa-face{position:absolute;inset:0;border-radius:50%;
+  overflow:hidden;background:#0d1626;
+  border:2px solid rgba(148,163,184,.4);
+  box-shadow:0 12px 32px rgba(0,0,0,.55)}
+.pa-root[data-on="1"] .pa-face{
+  border-color:rgba(124,196,255,.9);
+  box-shadow:0 12px 32px rgba(0,0,0,.55),
+    0 0 22px rgba(56,150,255,.65),
+    0 0 44px rgba(124,92,246,.35)}
+.pa-poster,.pa-video{position:absolute;inset:0;width:100%;
+  height:100%;object-fit:cover;object-position:50% 18%;
+  display:block}
+.pa-video{opacity:0;transition:opacity .55s ease}
+.pa-root.pa-video-live .pa-video{opacity:1}
+.pa-root[data-on="0"] .pa-poster,.pa-root[data-on="0"] .pa-video{
+  filter:brightness(.62) saturate(.55)}
+/* Blinking glow halo behind the circle, inside the footprint */
+.pa-halo{position:absolute;left:50%;top:50%;width:108px;
+  height:108px;margin:-54px 0 0 -54px;border-radius:50%;
+  opacity:0;pointer-events:none;
+  background:radial-gradient(circle,rgba(64,156,255,.4),
+    rgba(124,92,246,.16) 46%,rgba(64,156,255,0) 70%);
+  transition:opacity .8s}
+.pa-root[data-on="1"] .pa-halo{opacity:1;
+  animation:pa-blink 1.7s ease-in-out infinite}
+@keyframes pa-blink{0%,100%{transform:scale(.92);opacity:.55}
+  50%{transform:scale(1.08);opacity:1}}
+/* Phone badge + waves at the circle edge, inside footprint */
+.pa-phone{position:absolute;right:0;bottom:2px;width:26px;
+  height:26px;border-radius:50%;background:rgba(10,18,32,.92);
+  border:1px solid rgba(124,196,255,.7);display:grid;
+  place-items:center;opacity:0;transition:opacity .45s;
+  box-shadow:0 0 16px rgba(56,150,255,.55);z-index:2}
+.pa-phone svg{width:12px;height:12px;fill:#8fd0ff}
+.pa-root[data-on="1"][data-scenario="phone"] .pa-phone{opacity:1}
+.pa-wave{position:absolute;right:0;bottom:2px;width:26px;
+  height:26px;border-radius:50%;
+  border:2px solid rgba(124,196,255,.75);opacity:0;z-index:1}
+.pa-root[data-on="1"][data-scenario="phone"] .pa-wave{
+  animation:pa-wave 1.7s ease-out infinite}
+.pa-root[data-on="1"] .pa-wave.w2{animation-delay:.85s}
+@keyframes pa-wave{0%{transform:scale(.72);opacity:.85}
+  100%{transform:scale(1.55);opacity:0}}
+/* Blue thunder cue inside the circle, thunder scenario only */
+.pa-bolt{position:absolute;top:16px;width:16px;height:44px;
+  opacity:0;z-index:2;pointer-events:none;
+  filter:drop-shadow(0 0 8px rgba(56,170,255,.95))}
+.pa-bolt svg{width:100%;height:100%;fill:#63c2ff}
+.pa-bolt.bl{left:3px;transform:rotate(-16deg)}
+.pa-bolt.br{right:3px;transform:rotate(16deg) scaleX(-1)}
+.pa-root[data-on="1"][data-scenario="thunder"] .pa-bolt{
+  animation:pa-bolt 1.6s linear infinite}
+.pa-root[data-on="1"][data-scenario="thunder"] .pa-bolt.br{
+  animation-delay:.2s}
+@keyframes pa-bolt{0%,55%,100%{opacity:0}62%{opacity:1}
+  68%{opacity:.2}74%{opacity:.95}82%{opacity:0}}
+/* Sparkles inside the circle while on call */
+.pa-spark{position:absolute;width:4px;height:4px;border-radius:50%;
+  background:#a5ddff;opacity:0;z-index:2;pointer-events:none;
+  box-shadow:0 0 8px rgba(124,196,255,.95)}
+.pa-spark.s0{left:12px;top:58px}.pa-spark.s1{left:20px;top:30px}
+.pa-spark.s2{right:14px;top:52px}.pa-spark.s3{right:22px;top:24px}
+.pa-spark.s4{left:8px;top:42px}.pa-spark.s5{right:8px;top:66px}
+.pa-root[data-on="1"] .pa-spark{animation:pa-spark 3.2s ease-in infinite}
+.pa-root[data-on="1"] .pa-spark.s1{animation-delay:.7s}
+.pa-root[data-on="1"] .pa-spark.s2{animation-delay:1.3s}
+.pa-root[data-on="1"] .pa-spark.s3{animation-delay:1.9s}
+.pa-root[data-on="1"] .pa-spark.s4{animation-delay:2.4s}
+.pa-root[data-on="1"] .pa-spark.s5{animation-delay:.4s}
+@keyframes pa-spark{0%{transform:translateY(8px) scale(.6);opacity:0}
+  30%{opacity:.95}100%{transform:translateY(-24px) scale(1.1);opacity:0}}
+/* Small glass pill above the round avatar */
+.pa-pill{display:flex;align-items:center;flex-wrap:wrap;
+  justify-content:center;gap:1px 6px;max-width:132px;
+  padding:6px 10px;border-radius:999px;text-align:center;
+  background:rgba(8,14,24,.85);backdrop-filter:blur(10px);
+  -webkit-backdrop-filter:blur(10px);
+  border:1px solid rgba(124,196,255,.38);font-size:11.5px;
+  font-weight:650;letter-spacing:.02em;white-space:nowrap;
+  box-shadow:0 10px 26px rgba(0,0,0,.5),
+    0 0 18px rgba(46,140,255,.2)}
+.pa-root[data-on="1"] .pa-pill{
+  animation:pa-pillglow 1.7s ease-in-out infinite}
+@keyframes pa-pillglow{0%,100%{opacity:.94}50%{opacity:1}}
+.pa-root[data-on="0"] .pa-pill{border-color:rgba(148,163,184,.24);
+  color:#8fa3ba;box-shadow:0 10px 26px rgba(0,0,0,.5)}
+.pa-caption{width:100%;color:#8fd0ff;font-weight:550;
+  font-size:10.5px}
+.pa-caption:empty{display:none}
+.pa-dot{width:8px;height:8px;border-radius:50%;background:#64748b;
+  flex:none}
+.pa-root[data-on="1"] .pa-dot{background:#38bdf8;
+  box-shadow:0 0 10px rgba(56,189,248,.95);
+  animation:pa-dot 1.6s ease-in-out infinite}
+@keyframes pa-dot{0%,100%{opacity:1}50%{opacity:.35}}
+/* x toggle + reopen: the two sides of one toggle, the
+   only clickable parts (never both visible at once) */
+.pa-toggle{pointer-events:auto;position:absolute;top:-4px;
+  right:-4px;width:20px;height:20px;border-radius:50%;
+  border:1px solid rgba(148,163,184,.5);
+  background:rgba(8,14,24,.92);color:#a9bed4;font-size:12px;
+  line-height:1;cursor:pointer;display:grid;place-items:center;
+  padding:0;z-index:3}
+.pa-toggle:hover{color:#e2f0ff;border-color:rgba(124,196,255,.8)}
+.pa-reopen{pointer-events:auto;position:fixed;right:14px;
+  bottom:14px;z-index:9990;
+  width:36px;height:36px;border-radius:50%;padding:0;cursor:pointer;
+  border:1px solid rgba(124,196,255,.5);background:#10151d;
+  opacity:.78}
+.pa-reopen img{width:100%;height:100%;border-radius:50%;
+  object-fit:cover;display:block}
+.pa-reopen:hover{opacity:1}
+.pa-root[data-paused="1"] *{animation-play-state:paused!important}
+@media (max-width:640px){
+  /* One short row: small pill beside a 56px circle, above the
+     bottom tab + safe area. Height 56px (was ~117px column),
+     so card text above the tab row is not covered; clicks
+     still pass through except toggle/reopen. */
+  .pa-root{width:auto;right:8px;flex-direction:row;
+    align-items:center;gap:6px;
+    bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+  .pa-round{width:56px;height:56px}
+  .pa-halo{width:80px;height:80px;margin:-40px 0 0 -40px}
+  .pa-bolt{width:11px;height:28px;top:10px}
+  .pa-phone,.pa-wave{width:20px;height:20px}
+  .pa-phone svg{width:10px;height:10px}
+  .pa-spark.s0{left:10px;top:40px}.pa-spark.s1{left:16px;top:22px}
+  .pa-spark.s2{right:11px;top:38px}.pa-spark.s3{right:17px;top:17px}
+  .pa-spark.s4{left:6px;top:30px}.pa-spark.s5{right:6px;top:46px}
+  .pa-pill{box-sizing:border-box;font-size:9.5px;
+    padding:4px 7px;max-width:88px;gap:0 4px}
+  .pa-caption{width:auto;font-size:9px}
+  .pa-dot{display:none}
+  .pa-reopen{bottom:calc(84px + env(safe-area-inset-bottom,0px))}
+  /* Reserve end-of-scroll space for the 56px row above the
+     bottom tab (84+56+8) so the last card can scroll fully
+     clear of the avatar — text overlap zero at rest. During
+     scroll content passes under it like any floating button;
+     clicks pass through and x hides it (checker cond. 3). */
+  body:has(.pa-root:not([hidden])) main{
+    padding-bottom:calc(148px + env(safe-area-inset-bottom,0px))}
+}
+@media (prefers-reduced-motion:reduce){
+  .pa-root *{animation:none!important;transition:none!important}
+}
+@media print{.pa-root,.pa-reopen{display:none!important}}

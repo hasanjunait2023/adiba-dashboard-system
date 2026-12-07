@@ -1,0 +1,123 @@
+-- ======================================================================
+-- TABLE MIGRATION TEMPLATE — RLS+FORCE+policy বাধ্যতামূলক (G7, 2026-12-06)
+-- ======================================================================
+-- নিয়ম: public schema-র প্রতিটা নতুন app table-এ
+--   ENABLE ROW LEVEL SECURITY + FORCE ROW LEVEL SECURITY + policy
+-- থাকতেই হবে, একই migration-এ। না থাকলে tenant দেয়াল ভাঙা —
+-- অন্য tenant-এর row পড়া/লেখার পথ খোলা।
+-- Guard: teams/security/scripts/g7_rls_guard_check.py
+--   (live catalog যাচাই + --lint-migrations নতুন migration lint;
+--    lint-এ comment-এ লিখে ফাঁকি চলবে না, statement-এই লাগবে)।
+--
+-- ব্যবহার: এই ফাইল copy করে NNNN_<name>.sql বানাও, apply_migrations.py-তে
+-- register করো, নিচের সব অংশই রাখো (table + ENABLE/FORCE + policy +
+-- REVOKE PUBLIC + verify DO)। Append-only table হলে UPDATE/DELETE
+-- policy বাদ দেওয়া যায় (cost_ledger 0087 pattern) — কারণ comment-এ
+-- লিখতে হবে; SELECT+INSERT policy তখনো বাধ্যতামূলক।
+-- ======================================================================
+
+BEGIN;
+
+-- ১) Table — tenant_id বাধ্যতামূলক (tenant দেয়ালের ভিত্তি)।
+CREATE TABLE IF NOT EXISTS public.<table_name> (
+    id         TEXT PRIMARY KEY,
+    tenant_id  TEXT NOT NULL DEFAULT 'adiba',
+    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
+    -- ... বাকি column ...
+);
+
+-- ২) RLS ENABLE + FORCE — দুটোই বাধ্যতামূলক (FORCE ছাড়া owner
+--    policy-র বাইরে থেকে যায়)।
+ALTER TABLE public.<table_name> ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.<table_name> FORCE ROW LEVEL SECURITY;
+
+-- ৩) Policy — বিদ্যমান helper ব্যবহার (0013/0080 pattern):
+--    app_is_ops() / app_owner_view() / app_current_tenant() /
+--    app_tenant_member(text)। USING(true)/WITH CHECK(true) নিষেধ
+--    (guard ALARM দেবে)।
+DROP POLICY IF EXISTS tenant_select_own ON public.<table_name>;
+CREATE POLICY tenant_select_own ON public.<table_name> FOR SELECT USING (
+    (SELECT app_is_ops())
+    OR ((SELECT app_owner_view())
+        AND ((SELECT app_current_tenant()) IN ('all', '')
+             OR tenant_id = (SELECT app_current_tenant())))
+    OR (tenant_id = (SELECT app_current_tenant())
+        AND (SELECT app_tenant_member((SELECT app_current_tenant()))))
+);
+
+DROP POLICY IF EXISTS tenant_insert ON public.<table_name>;
+CREATE POLICY tenant_insert ON public.<table_name> FOR INSERT WITH CHECK (
+    (SELECT app_is_ops())
+    OR (current_setting('app.owner_view', true) IS DISTINCT FROM 'on'
+        AND tenant_id = (SELECT app_current_tenant())
+        AND (SELECT app_tenant_member((SELECT app_current_tenant()))))
+);
+
+DROP POLICY IF EXISTS tenant_update ON public.<table_name>;
+CREATE POLICY tenant_update ON public.<table_name> FOR UPDATE
+USING (
+    (SELECT app_is_ops())
+    OR (current_setting('app.owner_view', true) IS DISTINCT FROM 'on'
+        AND tenant_id = (SELECT app_current_tenant())
+        AND (SELECT app_tenant_member((SELECT app_current_tenant()))))
+)
+WITH CHECK (
+    (SELECT app_is_ops())
+    OR (current_setting('app.owner_view', true) IS DISTINCT FROM 'on'
+        AND tenant_id = (SELECT app_current_tenant())
+        AND (SELECT app_tenant_member((SELECT app_current_tenant()))))
+);
+
+DROP POLICY IF EXISTS tenant_delete ON public.<table_name>;
+CREATE POLICY tenant_delete ON public.<table_name> FOR DELETE USING (
+    (SELECT app_is_ops())
+    OR (current_setting('app.owner_view', true) IS DISTINCT FROM 'on'
+        AND tenant_id = (SELECT app_current_tenant())
+        AND (SELECT app_tenant_member((SELECT app_current_tenant()))))
+);
+
+-- ৪) Grant — PUBLIC-এর কোনো অধিকার নয়; adiba_api-কে প্রয়োজনমতো
+--    সবচেয়ে কম privilege (default SELECT, লেখা লাগলে আলাদা সিদ্ধান্ত)।
+REVOKE ALL ON public.<table_name> FROM PUBLIC;
+-- GRANT SELECT ON public.<table_name> TO adiba_api;
+
+-- ৫) Verify: ENABLE+FORCE+SELECT policy না থাকলে migration নিজেই
+--    fail করবে (fail-closed) — ভাঙা অবস্থা live-এ যাবে না।
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = '<table_name>'
+          AND c.relkind IN ('r', 'p')
+          AND c.relrowsecurity
+          AND c.relforcerowsecurity
+    ) THEN
+        RAISE EXCEPTION 'table <table_name>: RLS ENABLE/FORCE নেই — migration বন্ধ';
+    END IF;
+    IF NOT EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public'
+          AND tablename = '<table_name>'
+          AND cmd IN ('SELECT', 'ALL')
+    ) THEN
+        RAISE EXCEPTION 'table <table_name>: SELECT policy নেই — migration বন্ধ';
+    END IF;
+    IF EXISTS (
+        SELECT 1 FROM pg_policies
+        WHERE schemaname = 'public'
+          AND tablename = '<table_name>'
+          AND (btrim(lower(coalesce(qual, ''))) = 'true'
+               OR btrim(lower(coalesce(with_check, ''))) = 'true')
+    ) THEN
+        RAISE EXCEPTION 'table <table_name>: খোলা policy (true) — migration বন্ধ';
+    END IF;
+END $$;
+
+COMMIT;
+
+-- Down migration নিয়ম: table DROP করা যায়, কিন্তু RLS DISABLE /
+-- NO FORCE করে table রেখে দেওয়া যাবে না (সেটা tenant দেয়াল খোলা;
+-- guard lint + catalog দুটোতেই ALARM)।

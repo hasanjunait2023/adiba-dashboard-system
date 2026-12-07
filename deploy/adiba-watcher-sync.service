@@ -1,0 +1,14 @@
+[Unit]
+Description=Sync push material to old VPS watcher (Alex 2026-12-05 23:52 +06)
+After=network.target postgresql.service
+
+[Service]
+Type=oneshot
+# root হিসেবে শুরু: VAPID key memory-তে পড়ে worker adiba-তে drop
+# করে DB peer auth + restricted rrsync-এর জন্য (alert_push pattern)।
+ExecStart=/usr/bin/python3 /opt/adiba-backend/worker/watcher_sync_export.py
+PrivateTmp=true
+ProtectSystem=strict
+# adiba home থেকে sync key পড়া + staging লেখা লাগে
+ProtectHome=read-only
+ReadWritePaths=/home/adiba/adiba-watcher-sync-staging

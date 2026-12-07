@@ -1,0 +1,27 @@
+[Unit]
+Description=Adiba PostgreSQL background job worker
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=adiba_worker
+Group=adiba_worker
+WorkingDirectory=/opt/adiba-backend/worker
+ExecStart=/usr/bin/python3 /opt/adiba-backend/worker/job_worker.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX
+ProtectKernelTunables=true
+ProtectControlGroups=true
+MemoryMax=256M
+CPUQuota=50%
+
+[Install]
+WantedBy=multi-user.target

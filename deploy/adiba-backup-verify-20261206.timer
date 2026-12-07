@@ -1,0 +1,10 @@
+[Unit]
+Description=One-shot backup verification 2026-12-06 03:50 Asia/Dhaka
+
+[Timer]
+OnCalendar=2026-12-06 03:50:00 Asia/Dhaka
+Persistent=true
+Unit=adiba-backup-verify-20261206.service
+
+[Install]
+WantedBy=timers.target

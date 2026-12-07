@@ -1,0 +1,7 @@
+[Unit]
+Description=Daily backup verification (marker + service Result + WAL; শুধু পড়ে, backup ছোঁয় না)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/adiba-backend/deploy/backup-verify.sh

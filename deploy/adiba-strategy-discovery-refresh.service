@@ -1,0 +1,11 @@
+[Unit]
+Description=Strategy Discovery weekly refresh schedule/activate (Alex 2026-12-06)
+After=network.target postgresql.service
+
+[Service]
+Type=oneshot
+User=adiba
+Group=adiba
+ExecStart=/usr/bin/python3 /opt/adiba-backend/worker/strategy_discovery_refresh.py
+NoNewPrivileges=true
+PrivateTmp=true

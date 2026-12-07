@@ -1,0 +1,85 @@
+-- 0091_ui_preferences_rest_mode.sql — Rest mode toggle DB-sync
+-- (Alex 2026-12-06 08:49 +06 absence plan; board
+-- hr-rest-toggle-wiring-20261206)।
+-- * rest_mode on/off একই 0055 ui_preferences দরজায়: dashboard
+--   topbar toggle সব device-এ একই, SSE live। Push wiring:
+--   rest on থাকলে normal/low urgency push suppressed+logged,
+--   high urgency (voice call/critical trigger) যাবে।
+-- * Migration লাগে: allowlist DB function-এ hardcoded। আগের
+--   সব preference/table/RLS/policy/trigger/grant অপরিবর্তিত।
+-- Idempotent। Down: 0091_ui_preferences_rest_mode_down.sql
+-- (0063 অবস্থা ফেরত + rest_mode row মোছা; ops মাত্র)।
+BEGIN;
+
+CREATE OR REPLACE FUNCTION set_ui_preference(
+    p_key TEXT, p_value TEXT
+) RETURNS JSONB AS $$
+DECLARE
+    v_tenant TEXT := app_current_tenant();
+    v_actor TEXT := nullif(current_setting('app.actor', true), '');
+    v_row ui_preferences%ROWTYPE;
+BEGIN
+    IF v_tenant IS NULL OR NOT app_tenant_member(v_tenant) THEN
+        RAISE EXCEPTION 'tenant_required';
+    END IF;
+    IF current_setting('app.owner_view', true) = 'on' THEN
+        RAISE EXCEPTION 'owner_view_read_only';
+    END IF;
+    IF v_actor IS DISTINCT FROM 'Alex' THEN
+        RAISE EXCEPTION 'owner_only';
+    END IF;
+    -- Allowlist (নতুন preference এখানে যোগ হবে, app.py-তেও একই তালিকা)।
+    IF NOT (
+        (p_key = 'kanban_density'
+            AND p_value IN ('compact', 'comfortable'))
+        OR (p_key = 'kanban_mode'
+            AND p_value IN ('normal', 'interactive'))
+        OR (p_key = 'overview_panel'
+            AND p_value IN ('open', 'min'))
+        OR (p_key = 'theme'
+            AND p_value IN ('black', 'sky', 'emerald', 'sunset',
+                            'graphite', 'royal'))
+        OR (p_key = 'theme_mode'
+            AND p_value IN ('light', 'dark'))
+        OR (p_key = 'chat_panel'
+            AND (p_value = 'closed'
+                 OR EXISTS (SELECT 1 FROM chat_threads ct
+                             WHERE ct.tenant_id = v_tenant
+                               AND ct.thread_key = p_value
+                               AND ct.active)))
+        OR (p_key = 'side_panel_width'
+            AND p_value ~ '^[0-9]{3}$'
+            AND p_value::int BETWEEN 180 AND 360)
+        OR (p_key = 'overview_panel_width'
+            AND p_value ~ '^[0-9]{3}$'
+            AND p_value::int BETWEEN 260 AND 560)
+        OR (p_key = 'rest_mode'
+            AND p_value IN ('on', 'off'))
+    ) THEN
+        RAISE EXCEPTION 'invalid_ui_preference';
+    END IF;
+    INSERT INTO ui_preferences
+        (tenant_id, pref_key, pref_value, updated_at, updated_by)
+    VALUES (v_tenant, p_key, p_value, now(), v_actor)
+    ON CONFLICT (tenant_id, pref_key) DO UPDATE
+        SET pref_value = EXCLUDED.pref_value,
+            updated_at = now(),
+            updated_by = EXCLUDED.updated_by
+    RETURNING * INTO v_row;
+    RETURN jsonb_build_object(
+        'key', v_row.pref_key,
+        'value', v_row.pref_value,
+        'updated_at', v_row.updated_at);
+END;
+$$ LANGUAGE plpgsql SECURITY DEFINER SET search_path = public;
+
+REVOKE ALL ON FUNCTION set_ui_preference(TEXT, TEXT) FROM PUBLIC;
+DO $$
+BEGIN
+    IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'adiba_api') THEN
+        GRANT EXECUTE ON FUNCTION
+            set_ui_preference(TEXT, TEXT) TO adiba_api;
+    END IF;
+END $$;
+
+COMMIT;

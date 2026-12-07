@@ -1,0 +1,88 @@
+# Adiba infra alert rules (DevOps audit 2026-12-05 18:23 +06).
+# Alertmanager route (2026-12-05 18:34): firing -> webhook receiver ->
+# dashboard Needs Action (blocked task) + log; critical also dashboard
+# Alerts thread, Adiba relays to 'অ্যালার্ট' chat (never main chat).
+groups:
+  - name: adiba-infra
+    rules:
+      - alert: AdibaTargetDown
+        expr: up == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Prometheus target down: {{ $labels.job }} {{ $labels.instance }}"
+      - alert: AdibaPostgresDown
+        expr: pg_up == 0
+        for: 1m
+        labels: { severity: critical }
+        annotations:
+          summary: "PostgreSQL exporter reports pg_up=0"
+      - alert: AdibaWalArchiveFailing
+        expr: increase(pg_stat_archiver_failed_count[10m]) > 0
+        for: 0m
+        labels: { severity: critical }
+        annotations:
+          summary: "WAL archiving failed in last 10m (PITR at risk)"
+      - alert: AdibaDiskAlmostFull
+        expr: |
+          100 * (1 - node_filesystem_avail_bytes{mountpoint="/",fstype!="rootfs"}
+                 / node_filesystem_size_bytes{mountpoint="/",fstype!="rootfs"}) > 85
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "New VPS root disk above 85% used"
+      - alert: AdibaMemoryLow
+        expr: node_memory_MemAvailable_bytes < 1073741824
+        for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "New VPS available memory below 1 GiB for 10m"
+      # HTTP alert (container cutover 2026-12-06; p95 fix একই দিন):
+      # Caddy caddy_http_response_duration_seconds = response লেখার
+      # সময়, TTFB নয়, আর তাতে path label নেই — SSE/long-lived
+      # request ওই p95 ফুলিয়ে flapping alert করত। তাই p95 alert
+      # backend endpoint histogram থেকে: মোট duration আর first-byte
+      # আলাদা series, route-ভিত্তিক, SSE বাদ। Grafana panel-এ Caddy
+      # response-write duration শুধু diagnostic, alert নয়।
+      - alert: AdibaHttp5xxRate
+        expr: |
+          (sum(rate(caddy_http_request_duration_seconds_count{code=~"5.."}[5m])) or vector(0))
+          / clamp_min(sum(rate(caddy_http_request_duration_seconds_count[5m])), 0.001)
+          > 0.05
+        for: 5m
+        labels: { severity: critical }
+        annotations:
+          summary: "Dashboard HTTP 5xx rate above 5% for 5m"
+      # Flapping guard: 10m rate window + for 10m + route-এ অন্তত
+      # ~6 request/10m traffic + keep_firing_for 10m (resolved/firing
+      # churn নয়)। Threshold আগের 2s-ই, শিথিল করা হয়নি।
+      - alert: AdibaEndpointDurationP95High
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, route) (rate(adiba_http_endpoint_duration_seconds_bucket[10m])))
+          > 2
+          and
+          sum by (route) (rate(adiba_http_endpoint_duration_seconds_count[10m])) > 0.01
+        for: 10m
+        keep_firing_for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Endpoint {{ $labels.route }} duration p95 above 2s for 10m"
+      - alert: AdibaEndpointFirstByteP95High
+        expr: |
+          histogram_quantile(0.95,
+            sum by (le, route) (rate(adiba_http_endpoint_first_byte_seconds_bucket[10m])))
+          > 2
+          and
+          sum by (route) (rate(adiba_http_endpoint_first_byte_seconds_count[10m])) > 0.01
+        for: 10m
+        keep_firing_for: 10m
+        labels: { severity: warning }
+        annotations:
+          summary: "Endpoint {{ $labels.route }} first-byte p95 above 2s for 10m"
+      - alert: AdibaUpstreamDown
+        expr: caddy_reverse_proxy_upstreams_healthy == 0
+        for: 2m
+        labels: { severity: critical }
+        annotations:
+          summary: "Caddy upstream unhealthy: {{ $labels.upstream }} (container 8094 / blue 8090 / green 8092)"

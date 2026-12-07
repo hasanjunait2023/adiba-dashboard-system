@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily backup verification 03:50 Asia/Dhaka (dump 03:30 + base 03:45-এর পর)
+
+[Timer]
+OnCalendar=*-*-* 03:50:00 Asia/Dhaka
+Persistent=true
+Unit=adiba-backup-verify.service
+
+[Install]
+WantedBy=timers.target

@@ -1,0 +1,7 @@
+[Unit]
+Description=adiba_system PostgreSQL daily base backup + rotation + off-VPS copy
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/adiba-backend/deploy/pg-basebackup.sh

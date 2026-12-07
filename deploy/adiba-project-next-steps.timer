@@ -1,0 +1,9 @@
+[Unit]
+Description=Project Next Steps auto-planning every day 08:10 Asia/Dhaka
+
+[Timer]
+OnCalendar=*-*-* 08:10:00 Asia/Dhaka
+Persistent=true
+
+[Install]
+WantedBy=timers.target

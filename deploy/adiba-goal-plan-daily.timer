@@ -1,0 +1,9 @@
+[Unit]
+Description=Goal plan daily generation every day 08:05 Asia/Dhaka (after weekly on Saturday)
+
+[Timer]
+OnCalendar=*-*-* 08:05:00 Asia/Dhaka
+Persistent=true
+
+[Install]
+WantedBy=timers.target

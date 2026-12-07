@@ -1,0 +1,19 @@
+[Unit]
+Description=Adiba agent realtime daemon (NOTIFY+SSE push)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+# নিজের tenant বসান: hermes / sara / zara
+Environment=ADIBA_TENANT=hermes
+Environment=ADIBA_AGENT_TOKEN_FILE=%h/.adiba-agent/token
+Environment=ADIBA_API_BASE=https://board.junno.qzz.io
+# ঐচ্ছিক: agent জাগানোর command (env: ADIBA_TASK_ID, ADIBA_TASK_FILE)
+# Environment=ADIBA_WAKE_CMD=/path/to/wake-agent.sh
+ExecStart=/usr/bin/python3 %h/adiba-agent/adiba_agent_daemon.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=default.target

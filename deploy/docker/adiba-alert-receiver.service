@@ -1,0 +1,22 @@
+# Alertmanager webhook receiver (Alex approval 2026-12-05 18:34 +06).
+# Copy: backend/deploy/docker/ ; live: /etc/systemd/system/ on new VPS.
+[Unit]
+Description=Adiba Alertmanager webhook receiver (Needs Action route)
+After=network-online.target postgresql@16-main.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+User=adiba
+Group=adiba
+ExecStart=/usr/bin/python3 /opt/adiba-monitoring/alert_receiver.py
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=true
+PrivateTmp=true
+ProtectSystem=strict
+ReadWritePaths=/var/lib/adiba-monitoring
+ProtectHome=true
+
+[Install]
+WantedBy=multi-user.target

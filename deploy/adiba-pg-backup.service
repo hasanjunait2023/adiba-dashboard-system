@@ -1,0 +1,7 @@
+[Unit]
+Description=adiba_system PostgreSQL daily backup (pg_dump)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/adiba-backend/deploy/pg-backup.sh

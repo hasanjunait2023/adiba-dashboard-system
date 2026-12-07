@@ -1,0 +1,9 @@
+title = "adiba-dashboard-system"
+[extend]
+useDefault = true
+[allowlist]
+description = "Triaged false positives only via .gitleaksignore fingerprints"
+paths = [
+  '''(^|/)\.gitleaksignore$''',
+  '''(^|/)gitleaks-baseline\.json$''',
+]

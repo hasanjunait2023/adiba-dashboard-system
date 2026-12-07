@@ -1,0 +1,11 @@
+[Unit]
+Description=Adiba off-VPS WAL shipping every 15 minutes
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec=15min
+Persistent=true
+Unit=adiba-wal-shipping.service
+
+[Install]
+WantedBy=timers.target

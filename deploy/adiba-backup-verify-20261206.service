@@ -1,0 +1,7 @@
+[Unit]
+Description=One-shot backup verification 2026-12-06 03:50 Asia/Dhaka (first automatic dump+basebackup run-এর পর)
+After=postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=%h/adiba-backend/deploy/backup-verify.sh

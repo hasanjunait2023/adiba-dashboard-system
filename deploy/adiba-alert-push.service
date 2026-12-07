@@ -1,0 +1,13 @@
+[Unit]
+Description=Important alert push dispatcher (Mama verdict/blocker/decision/critical Needs Action, Alex 2026-12-05)
+After=network.target postgresql.service
+
+[Service]
+Type=oneshot
+# root হিসেবে শুরু: VAPID private key (root:adiba_api 640) পড়ে
+# worker নিজে adiba user-এ drop করে DB peer auth-এর জন্য
+# (send_push.py pattern)। তাই User= নেই।
+ExecStart=/usr/bin/python3 /opt/adiba-backend/worker/alert_push.py
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

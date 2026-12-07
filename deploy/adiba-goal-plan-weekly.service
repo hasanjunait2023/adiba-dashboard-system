@@ -1,0 +1,11 @@
+[Unit]
+Description=Goal plan weekly generation (month -> week stub, Alex 2026-12-05)
+After=network.target postgresql.service
+
+[Service]
+Type=oneshot
+User=adiba
+Group=adiba
+ExecStart=/usr/bin/python3 /opt/adiba-backend/worker/goal_plan_generate.py week
+NoNewPrivileges=true
+PrivateTmp=true

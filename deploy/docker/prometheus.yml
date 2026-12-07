@@ -1,0 +1,32 @@
+global:
+  scrape_interval: 15s
+  evaluation_interval: 15s
+alerting:
+  alertmanagers:
+    - static_configs:
+        - targets: ["127.0.0.1:9093"]
+rule_files:
+  - /etc/prometheus/prometheus-rules.yml
+scrape_configs:
+  - job_name: node
+    static_configs:
+      - targets: ["127.0.0.1:9100"]
+  - job_name: postgres
+    static_configs:
+      - targets: ["127.0.0.1:9187"]
+  - job_name: prometheus
+    static_configs:
+      - targets: ["127.0.0.1:9090"]
+  # Caddy admin metrics (localhost-only, servers{metrics} 2026-12-06):
+  # HTTP error-rate + upstream health (container cutover gate)।
+  # p95 alert Caddy থেকে নয় (path label নেই, duration != first byte)।
+  - job_name: caddy
+    static_configs:
+      - targets: ["127.0.0.1:2019"]
+  # Backend endpoint histogram (p95 fix 2026-12-06): duration আর
+  # first-byte আলাদা, route labelসহ, SSE বাদ। Endpoint নিজেই
+  # localhost-only + forwarded-header refuse করে।
+  - job_name: adiba-api
+    metrics_path: /api/v1/metrics/prometheus
+    static_configs:
+      - targets: ["127.0.0.1:8090", "127.0.0.1:8092", "127.0.0.1:8094"]

@@ -1,0 +1,106 @@
+<!DOCTYPE html>
+<html lang="en" data-theme="black" data-mode="dark">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0b0c0e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Adiba">
+<title>Adiba Dashboard — Alex's Command Center</title>
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png?v=20261205v4">
+<link rel="icon" href="/adiba-avatar.webp?v=20261205v4">
+<!-- Loading bug fix 2026-12-06 23:52: font swap, তাই preload
+     low priority — cold load-এ css/js-এর bandwidth আগে। -->
+<link rel="preload" href="/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin fetchpriority="low">
+<!-- Loading polish (Alex 2026-12-06 22:15): inline critical CSS —
+     HTML এলেই black shell-আকারের skeleton paint, 329KB
+     dashboard.css-এর জন্য blank অপেক্ষা নয়। CSP style-src
+     'unsafe-inline' অনুমোদিত। Skeleton আকার আসল shell-এর
+     কাছাকাছি (sidebar 232 + main) বলে content এলে shift কম। -->
+<style>
+html{background:#0b0c0e;scrollbar-gutter:stable}
+body{margin:0;background:#0b0c0e;color:#e8ecf3;
+font-family:Geist,system-ui,-apple-system,"Segoe UI",sans-serif}
+#app .boot{display:grid;padding:0;max-width:none;margin:0;grid-template-columns:clamp(180px,var(--side-w,232px),360px) minmax(0,1fr);
+min-height:100vh;min-height:100dvh}
+#app .boot-side{padding:22px 16px;border-right:1px solid rgba(255,255,255,.06)}
+#app .boot-main{padding:26px 28px;max-width:1440px;width:100%;
+box-sizing:border-box;margin:0 auto}
+.skel{border-radius:18px;margin-bottom:16px;
+background:linear-gradient(100deg,rgba(124,196,255,.14) 40%,
+rgba(124,196,255,.32) 50%,rgba(124,196,255,.14) 60%);
+background-size:200% 100%;animation:lp-shimmer 1.6s linear infinite}
+@keyframes lp-shimmer{to{background-position:-200% 0}}
+.skel-logo{height:40px;width:150px}
+.skel-nav{height:34px;margin-bottom:10px}
+.skel-title{height:34px;width:min(420px,70%)}
+.skel-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(180px,1fr));gap:16px}
+.skel-card{height:104px}
+.skel-wide{height:220px}
+#app .boot-note{color:#8b94a7;font-weight:600;text-align:center;margin-top:4px}
+@media(max-width:820px){#app .boot{grid-template-columns:1fr}
+#app .boot-side{display:none}#app .boot-main{padding:20px 16px}}
+/* প্রথম content paint: crossfade + staggered rise (transform/
+   opacity only — layout shift নয়); loading-polish.js চালায় */
+@keyframes lp-rise{from{opacity:0;transform:translateY(10px)}
+to{opacity:1;transform:none}}
+body.lp-enter .lp-in{animation:lp-rise .55s cubic-bezier(.22,.8,.32,1) both;
+animation-delay:calc(var(--lp-i,0)*35ms)}
+@media(prefers-reduced-motion:reduce){.skel{animation:none}
+body.lp-enter .lp-in{animation:none}}
+</style>
+<link rel="stylesheet" href="/dashboard.css" fetchpriority="high">
+<!-- Perf (2026-12-06 superfast): voice-call.css এখানে নয় —
+     শুধু call overlay-র style, render-blocking করা যাবে না।
+     dashboard.js init() async inject করে (CSP script-src
+     'self' inline onload media-swap আটকে দিত)। -->
+<link rel="preload" href="/dashboard.js" as="script" fetchpriority="high">
+<!-- Async/lazy asset-এর versioned URL: server ?v=<hash> বসায়,
+     dashboard.js meta থেকে পড়ে — warm load-এ immutable cache। -->
+<meta name="asset-voice-call-css" content="/voice-call.css">
+<meta name="asset-office-js" content="/office.js">
+<meta name="asset-presence-anim-css" content="/presence-anim.css">
+<!-- Code-split (2026-12-06): route data chunk lazy load, script
+     tag নয় — dashboard.js loader meta থেকে versioned URL পড়ে। -->
+<meta name="asset-chunk-learning-data-js" content="/chunk-learning-data.js">
+<meta name="asset-chunk-mentor-discovery-data-js" content="/chunk-mentor-discovery-data.js">
+<meta name="asset-chunk-task-flow-js" content="/chunk-task-flow.js">
+</head>
+<body>
+<!-- Boot a11y (2026-12-07 FEBE0905): #app পুরোটা aria-live নয়
+     (প্রতি SSE re-render-এ ঘোষণার ঝুঁকি; JS-এর নিজস্ব toast/chat
+     live region আছে)। Decorative skeleton aria-hidden, loading
+     অবস্থা একটাই role=status boot-note-এ। -->
+<div id="app">
+  <div class="boot">
+    <div class="boot-side" aria-hidden="true">
+      <div class="skel skel-logo"></div>
+      <div class="skel skel-nav"></div><div class="skel skel-nav"></div>
+      <div class="skel skel-nav"></div><div class="skel skel-nav"></div>
+      <div class="skel skel-nav"></div><div class="skel skel-nav"></div>
+    </div>
+    <div class="boot-main">
+      <div class="skel skel-title" aria-hidden="true"></div>
+      <div class="skel-row" aria-hidden="true">
+        <div class="skel skel-card"></div><div class="skel skel-card"></div>
+        <div class="skel skel-card"></div><div class="skel skel-card"></div>
+      </div>
+      <div class="skel skel-wide" aria-hidden="true"></div>
+      <p class="boot-note" role="status">Loading Adiba Dashboard…</p>
+    </div>
+  </div>
+</div>
+<noscript><p style="padding:24px">This dashboard needs JavaScript.</p></noscript>
+<script src="/loading-polish.js" defer></script>
+<script src="/dashboard.js" defer></script>
+<!-- Call/presence first paint-এর জন্য নয়: low priority,
+     dashboard.js/css-এর সঙ্গে bandwidth প্রতিযোগিতা নয়। -->
+<script src="/voice-call.js" defer fetchpriority="low"></script>
+<script src="/presence-anim.js" defer fetchpriority="low"></script>
+</body>
+</html>
+
+<!-- static deploy no-restart proof 2026-12-05 -->

@@ -1,0 +1,9 @@
+[Unit]
+Description=Mentor Discovery weekly refresh every Saturday 09:00 Asia/Dhaka
+
+[Timer]
+OnCalendar=Sat *-*-* 09:00:00 Asia/Dhaka
+Persistent=true
+
+[Install]
+WantedBy=timers.target

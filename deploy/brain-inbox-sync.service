@@ -1,0 +1,11 @@
+[Unit]
+Description=Brain tenant inbox sync (staging -> vault -> hub)
+After=network.target
+
+[Service]
+Type=oneshot
+User=adiba
+Group=adiba
+ExecStart=/bin/bash /home/adiba/bin/brain_inbox_sync.sh
+NoNewPrivileges=true
+PrivateTmp=true

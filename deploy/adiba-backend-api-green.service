@@ -1,0 +1,34 @@
+[Unit]
+Description=Adiba Backend API GREEN instance (blue-green, localhost-only)
+After=network.target postgresql.service
+Wants=postgresql.service
+
+[Service]
+Type=simple
+User=adiba_api
+Group=adiba_api
+WorkingDirectory=/opt/adiba-backend/api
+ExecStart=/usr/bin/python3 /opt/adiba-backend/api/app.py
+Restart=on-failure
+RestartSec=3
+Environment=API_PORT=8092
+Environment=ADIBA_INSTANCE=green
+# Arena retention fix (0158, 2026-12-07): glibc arena সীমা — সমান্তরাল
+# বড় payload build-এর freed memory RSS-এ আটকে plateau বানাত।
+Environment=MALLOC_ARENA_MAX=2
+MemoryMax=1G
+CPUQuota=100%
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=true
+PrivateDevices=true
+CapabilityBoundingSet=
+RestrictAddressFamilies=AF_UNIX AF_INET
+ProtectKernelTunables=true
+ProtectControlGroups=true
+ReadWritePaths=/opt/adiba-backend/brain-inbox
+UMask=0007
+
+[Install]
+WantedBy=multi-user.target

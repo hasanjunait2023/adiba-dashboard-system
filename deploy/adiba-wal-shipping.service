@@ -1,0 +1,7 @@
+[Unit]
+Description=Adiba off-VPS WAL shipping (15m, restricted rrsync, no-cost)
+After=network-online.target postgresql.service
+
+[Service]
+Type=oneshot
+ExecStart=/home/adiba/adiba-backend/deploy/pg-wal-shipping.sh

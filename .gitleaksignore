@@ -1,0 +1,8 @@
+# Gitleaks fingerprint baseline — triaged false positives only (2026-12-06).
+# Fingerprint = file:rule:line, no credential values. Source report:
+# teams/devops-infrastructure/DEPLOY-GATE-SCAN-GITLEAKS-2026-12-06.md
+# Canonical scan (from backend/): see deploy/gitleaks_scan.sh
+migrations/0008_canonical_registry_mentor_gates.sql:generic-api-key:167
+tests/test_email_auth.py:generic-api-key:31
+api/dashboard.js:generic-api-key:6038
+api/dashboard.js:generic-api-key:6042

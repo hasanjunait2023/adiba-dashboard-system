@@ -1,0 +1,10 @@
+[Unit]
+Description=Daily adiba_system pg_dump backup 03:30 Asia/Dhaka
+
+[Timer]
+OnCalendar=*-*-* 03:30:00 Asia/Dhaka
+Persistent=true
+Unit=adiba-pg-backup.service
+
+[Install]
+WantedBy=timers.target

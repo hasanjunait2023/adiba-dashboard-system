@@ -1,0 +1,18 @@
+[Unit]
+Description=Auto wake-up call trigger (pending decision/overdue blocker/Mama verdict, Alex 2026-12-06)
+After=network.target postgresql.service
+
+[Service]
+Type=oneshot
+# root হিসেবে শুরু: VAPID private key (root:adiba_api 640) পড়ে
+# worker নিজে adiba user-এ drop করে DB peer auth-এর জন্য
+# (alert_push.py pattern)। তাই User= নেই।
+# Guard DB দরজাতেই (migration 0056): enabled/quiet 23:00-07:00/
+# daily cap 5/cooldown 120m/duplicate purpose — Alex Settings
+# থেকে বন্ধ করতে পারেন।
+ExecStart=/usr/bin/python3 /opt/adiba-backend/worker/voice_wakeup.py
+# Verdict baseline state (চালুর আগের verdict-এ call নয়)
+StateDirectory=adiba-voice-wakeup
+PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true

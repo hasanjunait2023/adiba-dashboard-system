@@ -1,0 +1,54 @@
+-- ======================================================================
+-- VIEW MIGRATION TEMPLATE — security_invoker বাধ্যতামূলক (G2, 2026-12-06)
+-- ======================================================================
+-- নিয়ম: public schema-র প্রতিটা app view-তে security_invoker=true
+-- থাকতেই হবে। না থাকলে view owner-এর অধিকারে base table RLS
+-- মূল্যায়িত হয় — cross-tenant leak পথ (board_task_overview-তে
+-- ঠিক এটাই ঘটেছিল: 0012-তে WITH clause ছিল, 0045/0050/0053-এর
+-- CREATE OR REPLACE-এ পুনর্ঘোষণা না থাকায় নীরবে উল্টে গিয়েছিল;
+-- fix migration 0086)।
+--
+-- CREATE OR REPLACE VIEW reloptions ধরে রাখে না — প্রতিবার
+-- WITH (security_invoker = true) পুনর্ঘোষণা বাধ্যতামূলক।
+-- Guard: teams/security/scripts/reloptions_guard_check.py
+--   (live catalog যাচাই + --lint-migrations নতুন migration lint;
+--    lint-এ comment-এ লিখে ফাঁকি চলবে না, statement-এই লাগবে)।
+--
+-- ব্যবহার: এই ফাইল copy করে NNNN_<name>.sql বানাও, apply_migrations.py-তে
+-- register করো, নিচের তিন অংশই রাখো (view + ALTER belt + verify DO)।
+-- ======================================================================
+
+BEGIN;
+
+-- ১) View — WITH clause বাধ্যতামূলক, বাদ দেওয়া যাবে না।
+CREATE OR REPLACE VIEW public.<view_name>
+    WITH (security_invoker = true) AS
+SELECT
+    -- ... columns ...
+    1 AS placeholder;
+
+-- ২) Belt: কোনো পথে WITH clause হারালেও ALTER দিয়ে আবার বসানো।
+ALTER VIEW public.<view_name> SET (security_invoker = true);
+
+-- ৩) Verify: reloptions-এ security_invoker=true না থাকলে migration
+--    নিজেই fail করবে (fail-closed) — ভাঙা অবস্থা live-এ যাবে না।
+DO $$
+BEGIN
+    IF NOT EXISTS (
+        SELECT 1
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        WHERE n.nspname = 'public'
+          AND c.relname = '<view_name>'
+          AND c.relkind = 'v'
+          AND c.reloptions @> ARRAY['security_invoker=true']
+    ) THEN
+        RAISE EXCEPTION 'view <view_name>: security_invoker=true নেই — migration বন্ধ';
+    END IF;
+END $$;
+
+COMMIT;
+
+-- Down migration নিয়ম: view DROP করা যায়, কিন্তু security_invoker
+-- খুলে view রেখে দেওয়া যাবে না (সেটা G2 leak পুনরায় খোলা)।
+-- Down-এ আগের view definition ফেরালে WITH clause-সহই ফেরাতে হবে।
