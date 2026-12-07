@@ -4,9 +4,9 @@ After=network.target postgresql.service
 
 [Service]
 Type=oneshot
-User=adiba
-Group=adiba
-Environment=PGHOST=127.0.0.1 PGUSER=adiba_api PGDATABASE=adiba_system
+User=adiba_api
+Group=adiba_api
+Environment=PGHOST=/var/run/postgresql PGUSER=adiba_api PGDATABASE=adiba_system
 ExecStart=/usr/bin/python3 /opt/adiba-backend/worker/rollup_writer.py
 NoNewPrivileges=true
 PrivateTmp=true

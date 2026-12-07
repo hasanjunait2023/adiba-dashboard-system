@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { Home } from "./Home";
 import { Kanban } from "./Kanban";
+import { Timeline } from "./Timeline";
+import { Chats } from "./Chats";
 
 // App shell: sidebar + main. Feature flag ?ui=v2 selects this stack
 // (served by api/app.py); default remains the existing dashboard.js
 // until parity rows verify. Hash routing mirrors old routes: #/ home,
 // #/kanban kanban; unported routes link back to the old UI (flag off).
-const NAV = ["Home", "Kanban", "Timeline", "Mentors", "Decisions", "Agents", "Brain"];
-const PORTED = new Set(["home", "kanban"]);
+const NAV = ["Home", "Kanban", "Timeline", "Chats", "Mentors", "Decisions", "Agents", "Brain"];
+const PORTED = new Set(["home", "kanban", "timeline", "chats"]);
 
 function routeFromHash(): string {
   const raw = window.location.hash.replace(/^#\/?/, "").split("/")[0];
@@ -47,7 +49,7 @@ export function App() {
           New UI preview (?ui=v2). <a href="/?ui=v1">Back to current dashboard</a>
         </p>
       </aside>
-      {route === "kanban" ? <Kanban /> : <Home />}
+      {route === "kanban" ? <Kanban /> : route === "timeline" ? <Timeline /> : route === "chats" ? <Chats /> : <Home />}
     </div>
   );
 }

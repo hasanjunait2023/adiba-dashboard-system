@@ -17,6 +17,12 @@ def refresh(conn, day=None):
     """সব tenant-এর আজকের rollup; ফেরত {tenant: total}।"""
     totals = {}
     with conn.cursor() as cur:
+        # Tenant discovery owner-view read (RLS-এ adiba_api নিজের
+        # tenant ছাড়া tenants দেখে না); লেখা per-tenant context-এই।
+        cur.execute(
+            "SELECT set_config('app.tenant_id', 'all', true), "
+            "set_config('app.owner_view', 'on', true), "
+            "set_config('app.actor', 'rollup-writer', true)")
         cur.execute("SELECT slug FROM tenants ORDER BY slug")
         tenants = [r[0] for r in cur.fetchall()]
     conn.rollback()
@@ -63,7 +69,7 @@ def refresh(conn, day=None):
 
 def main():
     conn = psycopg2.connect(
-        host=os.environ.get("PGHOST", "127.0.0.1"),
+        host=os.environ.get("PGHOST", "/var/run/postgresql"),
         port=os.environ.get("PGPORT", "5432"),
         user=os.environ.get("PGUSER", "adiba_api"),
         dbname=os.environ.get("PGDATABASE", "adiba_system"))
