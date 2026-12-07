@@ -11,7 +11,7 @@ Auto-extracted from code at main HEAD. Rule: a route switches old->new only when
 - `#/chain` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/chats` | old: api/dashboard.js | new: web/src/Chats.tsx | e2e: web/tests/timeline-chats-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, send/voice/mark-read stay old UI)
 - `#/timeline` | old: api/dashboard.js | new: web/src/Timeline.tsx | e2e: web/tests/timeline-chats-parity.test.mjs | ported (visual/data diff pending checker; rows capped 200 most recent, total stated)
-- `#/decisions` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/decisions` | old: api/dashboard.js | new: web/src/Decisions.tsx | e2e: web/tests/decisions-taskflow-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, verdict submit stays old UI)
 - `#/devices` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/finance` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/goal` | old: api/dashboard.js | new: - | e2e: - | todo
@@ -25,7 +25,7 @@ Auto-extracted from code at main HEAD. Rule: a route switches old->new only when
 - `#/projects` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/risk` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/search` | old: api/dashboard.js | new: - | e2e: - | todo
-- `#/task-flow` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/task-flow` | old: api/dashboard.js + api/chunk-task-flow.js | new: web/src/TaskFlow.tsx | e2e: web/tests/decisions-taskflow-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, pan/zoom canvas stays old UI)
 - `#/team` | old: api/dashboard.js | new: - | e2e: - | todo
 
 ## API endpoints path== (63) + startswith prefixes

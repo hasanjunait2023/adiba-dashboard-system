@@ -3,13 +3,16 @@ import { Home } from "./Home";
 import { Kanban } from "./Kanban";
 import { Timeline } from "./Timeline";
 import { Chats } from "./Chats";
+import { Decisions } from "./Decisions";
+import { TaskFlow } from "./TaskFlow";
 
 // App shell: sidebar + main. Feature flag ?ui=v2 selects this stack
 // (served by api/app.py); default remains the existing dashboard.js
 // until parity rows verify. Hash routing mirrors old routes: #/ home,
 // #/kanban kanban; unported routes link back to the old UI (flag off).
-const NAV = ["Home", "Kanban", "Timeline", "Chats", "Mentors", "Decisions", "Agents", "Brain"];
-const PORTED = new Set(["home", "kanban", "timeline", "chats"]);
+const NAV = ["Home", "Kanban", "Timeline", "Chats", "Task Flow", "Mentors", "Decisions", "Agents", "Brain"];
+const NAV_KEY: Record<string, string> = { "Task Flow": "task-flow" };
+const PORTED = new Set(["home", "kanban", "timeline", "chats", "decisions", "task-flow"]);
 
 function routeFromHash(): string {
   const raw = window.location.hash.replace(/^#\/?/, "").split("/")[0];
@@ -31,7 +34,7 @@ export function App() {
         <h1>Adiba</h1>
         <nav className="nav" aria-label="Primary">
           {NAV.map((item) => {
-            const key = item.toLowerCase();
+            const key = NAV_KEY[item] ?? item.toLowerCase();
             const ported = PORTED.has(key);
             return (
               <a
@@ -49,7 +52,7 @@ export function App() {
           New UI preview (?ui=v2). <a href="/?ui=v1">Back to current dashboard</a>
         </p>
       </aside>
-      {route === "kanban" ? <Kanban /> : route === "timeline" ? <Timeline /> : route === "chats" ? <Chats /> : <Home />}
+      {route === "kanban" ? <Kanban /> : route === "timeline" ? <Timeline /> : route === "chats" ? <Chats /> : route === "decisions" ? <Decisions /> : route === "task-flow" ? <TaskFlow /> : <Home />}
     </div>
   );
 }
