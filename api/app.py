@@ -6034,6 +6034,37 @@ def owner_param_error(principal, qs):
     return None
 
 
+def background_jobs_filter_error(principal, qs):
+    """GET /background-jobs-এ অসমর্থিত filter guard।
+
+    এই endpoint শুধু tenant view + limit পড়ে (febe1505 audit
+    2026-12-07: ?status= silently ignored — background_jobs-এ
+    status column থাকায় caller ভাবত filter কাজ করছে, superset
+    ফেরত যেত; read:own agent-ও পৌঁছায়। Caller audit febe1605:
+    dashboard/script কেউ status= পাঠায় না, তাই filter বাস্তবায়ন
+    নয়, cross-tasks/jobs pattern-এ স্পষ্ট error)। অন্য tenant-এর
+    মান (from_tenant/to_tenant/owner, duplicate-সহ scan) থাকলে
+    non-owner-এর 403 scope_denied আগে, নইলে non-empty
+    status/from_tenant/to_tenant/owner → 400। খালি মান উপস্থিত
+    নয়; tenant/limit অক্ষত। ফেরত (status, payload) অথবা None।"""
+    present = [(param, wanted)
+               for param in ("from_tenant", "to_tenant", "owner")
+               for wanted in (qs.get(param) or [])
+               if wanted]
+    if (principal["kind"] != "owner"
+            and any(wanted != principal["tenant"]
+                    for _, wanted in present)):
+        return 403, {"error": "scope_denied",
+                     "required_scope": "read:all"}
+    if present:
+        return 400, {"error": f"{present[0][0]} filter সমর্থিত নয়; "
+                              "এই endpoint-এ শুধু tenant/limit"}
+    if any(qs.get("status") or []):
+        return 400, {"error": "status filter সমর্থিত নয়; "
+                              "এই endpoint-এ শুধু tenant/limit"}
+    return None
+
+
 def fetch_cross_tasks(principal, view, limit, status=None):
     """নিজে জড়িত cross-task (RLS sender+receiver; owner view scoped)।"""
     conn = db_connect()
@@ -8389,6 +8420,20 @@ class Handler(BaseHTTPRequestHandler):
                 return
             view = self._tenant_view(principal, parsed.query)
             if view is None:
+                return
+            # status/from_tenant/to_tenant/owner silently ignore
+            # নয় (febe1605): অন্য tenant 403, নিজের/owner/status
+            # 400; tenant/limit অক্ষত।
+            filter_error = background_jobs_filter_error(
+                principal, parse_qs(parsed.query))
+            if filter_error is not None:
+                status_code, payload = filter_error
+                if status_code == 403:
+                    sys.stderr.write(
+                        f"background_jobs_filter_denied "
+                        f"tenant={principal['tenant']} "
+                        f"agent={principal['agent']}\n")
+                self._send_json(status_code, payload)
                 return
             items = fetch_background_jobs(
                 principal, view, parse_limit(parsed.query))
