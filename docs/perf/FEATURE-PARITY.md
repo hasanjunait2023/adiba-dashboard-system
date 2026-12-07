@@ -9,7 +9,8 @@ Auto-extracted from code at main HEAD. Rule: a route switches old->new only when
 - `#/blockers` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/brain` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/chain` | old: api/dashboard.js | new: - | e2e: - | todo
-- `#/chats` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/chats` | old: api/dashboard.js | new: web/src/Chats.tsx | e2e: web/tests/timeline-chats-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, send/voice/mark-read stay old UI)
+- `#/timeline` | old: api/dashboard.js | new: web/src/Timeline.tsx | e2e: web/tests/timeline-chats-parity.test.mjs | ported (visual/data diff pending checker; rows capped 200 most recent, total stated)
 - `#/decisions` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/devices` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/finance` | old: api/dashboard.js | new: - | e2e: - | todo
