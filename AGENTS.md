@@ -42,3 +42,14 @@
   requires Alex's explicit, specific approval outside this repo.
 - Do not make this repository or any file public.
 - Do not commit credentials, tokens, keys, `.env` files, DB dumps or logs.
+
+## Two-way sync (Alex 2026-12-07 15:23–15:24 +06)
+- External agents: edit via branch/PR, merge to main. Adiba's watcher
+  (5 min) pulls main, secret-scans, tests, backs up, deploys with
+  healthcheck/rollback. Test/scan fail = no deploy, previous version stays.
+- Adiba's team: every dashboard edit is committed + pushed to main right
+  after deploy (`teams/devops-infrastructure/scripts/dashboard_push_sync.sh`
+  in the trading system), pull/rebase first, scan+tests must pass, never
+  force push; conflict goes to a branch with a report.
+- This repo is the source of truth. Binaries stay in ASSETS-MANIFEST.json;
+  deploy/docker/compose.yaml stays sanitized to env references.
