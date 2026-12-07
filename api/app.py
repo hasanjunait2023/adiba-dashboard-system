@@ -3178,6 +3178,9 @@ _static_lock = threading.Lock()
 _static_build_locks = {}
 
 
+_MIN_GUARDED = ("dashboard.js", "dashboard.css", "dashboard-critical.css")
+
+
 def _static_entry(fname):
     """(body, gzip_body|None, etag, brotli_body|None) — mtime/size বদলালেই
     refresh। Brotli (2026-12-05 latency): একবার compress করে cache, প্রতি
@@ -3189,6 +3192,15 @@ def _static_entry(fname):
     path = os.path.join(_HERE, fname)
     st = os.stat(path)
     key = (st.st_mtime_ns, st.st_size)
+    if fname in _MIN_GUARDED:
+        # O12: deploy-time min rebuild changes only the manifest/min
+        # files; manifest stat in the key lets a no-restart static
+        # deploy pick up the fresh min (or drop a stale one).
+        try:
+            mst = os.stat(os.path.join(_HERE, "static-manifest.json"))
+            key = key + (mst.st_mtime_ns, mst.st_size)
+        except OSError:
+            pass
     with _static_lock:
         hit = _static_cache.get(fname)
         if hit and hit[0] == key:
@@ -3204,8 +3216,7 @@ def _static_entry(fname):
         # Phase 5 bundle: serve esbuild-minified variant only when
         # static-manifest.json source hash matches current source —
         # stale min can never ship; mismatch/missing -> source body.
-        if fname in ("dashboard.js", "dashboard.css",
-                     "dashboard-critical.css"):
+        if fname in _MIN_GUARDED:
             try:
                 with open(os.path.join(_HERE, "static-manifest.json"),
                           encoding="utf-8") as fh:

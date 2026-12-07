@@ -91,3 +91,15 @@ ui_audit: 0 errors, 0 overflow, 0 empty pages. Route-change render: kanban 112ms
 | O14 (revised) | The full `dashboard.css` is now async-loaded, so its 30KB budget breach no longer blocks paint. The render-blocking budget is now covered by `dashboard-critical.css` (19KB br, PASS). Consider shrinking critical CSS further: 109KB raw is still large for "critical". |
 | O8 | Still open (HIGH): `change_log` retention. |
 | O12 | Still open: automate `build_static.py` in deploy. |
+
+## Loop round 5: O12 automated
+
+| # | Finding | Fix |
+|---|---|---|
+| R12 | O12: a stale min bundle silently served unminified JS (856KB vs 610KB). | `verify_deploy.py` checks min freshness after sync and runs `build_static.py --root <target>` when the bundle is stale. The step is non-fatal: on failure the manifest guard keeps serving the correct source. |
+| R13 | The app.py static cache key was only the source stat, so a min rebuild without a source change was never picked up. Static-only deploys don't restart the service. | The key now includes the `static-manifest.json` stat for guarded files. **Proof on a real server:** stale 856,396B, then deploy-step rebuild, then 610,311B served with no restart. |
+
+### Open (dev agent / Alex)
+| # | Item |
+|---|---|
+| **O16** | **AGENTS.md says the verify-deploy pipeline "re-runs the secret scan and tests". In reality `verify_deploy.py` runs only secret scan + `compileall` + `node --check`; the unit/E2E suite never gates a deploy.** Recommend adding a fast test gate (python unittest discover + node tests, with asset-dependent tests skipped via manifest, see O2) before sync, or correcting AGENTS.md. Restoring CI (O3) also helps. |
