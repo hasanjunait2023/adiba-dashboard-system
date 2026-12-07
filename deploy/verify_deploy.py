@@ -6,11 +6,12 @@ Usage:
                    [--health-url URL] [--dry-run]
 
 Steps: secret scan -> syntax tests -> backup -> sync text files
-(binary assets on target preserved) -> healthcheck -> rollback on failure.
+(binary assets on target preserved) -> min-bundle freshness (O12) ->
+healthcheck -> rollback on failure.
 Exit 0 = deployed (or dry-run OK), 2 = verification failed (no deploy),
 3 = deploy/health failed and rollback attempted.
 """
-import argparse, hashlib, pathlib, re, shutil, subprocess, sys, urllib.request
+import argparse, hashlib, json, pathlib, re, shutil, subprocess, sys, urllib.request
 
 SECRET_PATTERNS = [
     r"ghp_[A-Za-z0-9]{20,}", r"github_pat_[A-Za-z0-9_]{20,}",
@@ -86,6 +87,52 @@ def sync(source: pathlib.Path, target: pathlib.Path) -> int:
     return n
 
 
+def stale_min_sources(root: pathlib.Path) -> list[str]:
+    """Sources whose minified variant no longer matches static-manifest.
+
+    app.py serves the min file only on an exact source/min hash match,
+    so a stale manifest silently ships the unminified source (~30%
+    bigger). Missing manifest = nothing to check."""
+    api = root / "api"
+    try:
+        man = json.loads((api / "static-manifest.json").read_text())
+    except (OSError, ValueError):
+        return []
+    stale = []
+    for src, entry in man.items():
+        try:
+            sdata = (api / src).read_bytes()
+            mdata = (api / entry["min_file"]).read_bytes()
+        except (OSError, KeyError, TypeError):
+            stale.append(src)
+            continue
+        if (hashlib.sha256(sdata).hexdigest() != entry.get("source_sha256")
+                or hashlib.sha256(mdata).hexdigest()
+                != entry.get("min_sha256")):
+            stale.append(src)
+    return stale
+
+
+def ensure_fresh_min(target: pathlib.Path, build_script: pathlib.Path,
+                     timeout: int = 180) -> str:
+    """O12 (Claude review loop): rebuild min bundles in the deployed tree
+    when a dashboard.js/css edit landed without build_static.py.
+    Non-fatal: on any failure the server keeps serving the (correct,
+    unminified) source via its manifest guard. Returns a status line."""
+    stale = stale_min_sources(target)
+    if not stale:
+        return "min bundles fresh"
+    try:
+        r = subprocess.run([sys.executable, str(build_script),
+                            "--root", str(target)],
+                           capture_output=True, text=True, timeout=timeout)
+    except (OSError, subprocess.TimeoutExpired) as exc:
+        return f"WARN min rebuild skipped ({type(exc).__name__}); stale={stale}"
+    if r.returncode != 0 or stale_min_sources(target):
+        return f"WARN min rebuild failed rc={r.returncode}; stale={stale}"
+    return f"min bundles rebuilt: {stale}"
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--source", required=True)
@@ -113,6 +160,7 @@ def main() -> int:
             "__pycache__", "*.pyc"))
     n = sync(source, target)
     print(f"deployed {n} files -> {target}")
+    print(ensure_fresh_min(target, source / "deploy" / "build_static.py"))
     if a.health_url:
         try:
             with urllib.request.urlopen(a.health_url, timeout=10) as r:
