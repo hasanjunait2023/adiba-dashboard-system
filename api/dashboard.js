@@ -10869,6 +10869,7 @@ function pageBrain(D){
   return head+`
   <div class="brain-toolbar card">
     <div class="search brain-search">${icon("search")}
+      <label class="sr-only" for="brain-search">Search brain notes</label>
       <input id="brain-search" type="search" placeholder="Search notes, tags, text…"
         value="${esc(brainState.search)}" aria-label="Search brain notes">
     </div>
@@ -15620,6 +15621,7 @@ function devComposerHtml(){
         aria-label="Close composer">${icon("x")}</button>
     </header>
     <div class="dev-chips" role="group" aria-label="Comment type">${chips}</div>
+    <label class="sr-only" for="dev-composer-body">Your comment for Adiba</label>
     <textarea id="dev-composer-body" class="dev-textarea" rows="5"
       maxlength="4000" aria-label="Your comment for Adiba"
       placeholder="Say exactly what should change here — edit, new section, motion, text, anything. Bengali or English.">${esc(devState.draft)}</textarea>
