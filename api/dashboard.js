@@ -5543,14 +5543,23 @@ async function densityPushToServer(v){
     if(!r.ok) throw new Error("density sync "+r.status);
     if(densityPending()===v) densitySetPending(null);
   }catch(e){ /* pending থাকে — পরের sync/online-এ আবার চেষ্টা */ } }
+// Concurrent preference readers consume the same parsed snapshot.
+let preferenceRead=null;
+function readPreferences(){
+  if(!preferenceRead){
+    preferenceRead=fetch("/api/v1/preferences").then(response=>{
+      if(!response.ok) throw new Error("preferences "+response.status);
+      return response.json();
+    }).finally(()=>{ preferenceRead=null; });
+  }
+  return preferenceRead;
+}
 async function densitySyncFromServer(force){
   if(typeof fetch==="undefined"||densitySyncState.syncing) return;
   if(!force&&Date.now()-densitySyncState.lastSyncAt<20000) return;
   densitySyncState.syncing=true;
   try{
-    const r=await fetch("/api/v1/preferences");
-    if(!r.ok) throw new Error("density fetch "+r.status);
-    const j=await r.json();
+    const j=await readPreferences();
     const server=j&&j.items?j.items.kanban_density:null;
     const pending=densityPending();
     if(pending){
@@ -5607,9 +5616,7 @@ async function kanbanModeSyncFromServer(force){
   if(!force&&Date.now()-kanbanModeSyncState.lastSyncAt<20000) return;
   kanbanModeSyncState.syncing=true;
   try{
-    const r=await fetch("/api/v1/preferences");
-    if(!r.ok) throw new Error("kanban mode fetch "+r.status);
-    const j=await r.json();
+    const j=await readPreferences();
     const server=j&&j.items?j.items.kanban_mode:null;
     const pending=kanbanModePending();
     if(pending){
@@ -5679,9 +5686,7 @@ async function overviewPanelSyncFromServer(force){
   if(!force&&Date.now()-overviewPanelSyncState.lastSyncAt<20000) return;
   overviewPanelSyncState.syncing=true;
   try{
-    const r=await fetch("/api/v1/preferences");
-    if(!r.ok) throw new Error("overview panel fetch "+r.status);
-    const j=await r.json();
+    const j=await readPreferences();
     const server=j&&j.items?j.items.overview_panel:null;
     const pending=overviewPanelPending();
     if(pending){
@@ -5741,9 +5746,7 @@ function makePrefSync(cfg){
       if(!force&&Date.now()-st.lastSyncAt<20000) return;
       st.syncing=true;
       try{
-        const r=await fetch("/api/v1/preferences");
-        if(!r.ok) throw new Error(cfg.key+" fetch "+r.status);
-        const j=await r.json();
+        const j=await readPreferences();
         const server=j&&j.items?j.items[cfg.key]:null;
         const pend=pending();
         if(pend){
@@ -11703,6 +11706,11 @@ function mobileAppHead(route,D,k,badges,curAgent){
 }
 let inlineStyleWorks=null;
 function render(){
+  // A foreground paint already consumes the latest live state.
+  if(scrollDeferTimer!==null){
+    clearTimeout(scrollDeferTimer); scrollDeferTimer=null;
+    scrollDeferFirstAt=0;
+  }
   AVATAR_SPRITE.clear();
   const D=state.data;
   if(!state.authed||!D){ renderLogin(); return; }
@@ -12427,16 +12435,23 @@ function diffUpdateFx(prev,next){
 }
 function applyUpdateFx(){
   if(reducedMotion||Date.now()-updateFx.at>6000) return;
+  if(!updateFx.fresh.length&&!updateFx.changed.length) return;
+  // Index mounted links once even when many tasks change in the same snapshot.
+  const mounted=new Map();
+  for(const el of document.querySelectorAll("[data-task]")){
+    const key=el.dataset.task;
+    if(!mounted.has(key)) mounted.set(key,[]);
+    mounted.get(key).push(el);
+  }
   let i=0;
   const mark=(keys,cls)=>{
     for(const key of keys){
-      document.querySelectorAll(`[data-task="${CSS.escape(key)}"]`)
-        .forEach(el=>{
-          const host=el.closest(".kcard,.card,tr,li")||el;
-          if(host.classList.contains(cls)) return;
-          host.style.animationDelay=Math.min(i++,8)*70+"ms";
-          host.classList.add(cls);
-        });
+      for(const el of mounted.get(String(key))||[]){
+        const host=el.closest(".kcard,.card,tr,li")||el;
+        if(host.classList.contains(cls)) continue;
+        host.style.animationDelay=Math.min(i++,8)*70+"ms";
+        host.classList.add(cls);
+      }
     }
   };
   mark(updateFx.fresh,"fx-new");
@@ -12671,6 +12686,22 @@ function scrollRenderDecision(now,lastScroll,firstDeferred){
   if(now-lastScroll>=180) return "render";
   if(firstDeferred&&now-firstDeferred>=1500) return "render";
   return "defer"; }
+function flushBackgroundRender(){
+  scrollDeferTimer=null;
+  if(!state.authed||!state.data){ scrollDeferFirstAt=0; return; }
+  if(document.hidden){
+    pendingRender=true; scrollDeferFirstAt=0; return;
+  }
+  const now=Date.now();
+  if(scrollRenderDecision(now,lastScrollAt,scrollDeferFirstAt)==="defer"){
+    if(!scrollDeferFirstAt) scrollDeferFirstAt=now;
+    const wait=Math.min(lastScrollAt+180-now,scrollDeferFirstAt+1500-now);
+    scrollDeferTimer=setTimeout(flushBackgroundRender,Math.max(1,wait));
+    return;
+  }
+  scrollDeferFirstAt=0;
+  markVisibleChatRead(); render();
+}
 async function loadData(force){
   if(loadInFlight&&!force){ loadQueued=true; return false; }
   loadInFlight++;
@@ -12718,19 +12749,6 @@ async function loadDataInner(){
     next=await r.json();
     }finally{ if(kill) clearTimeout(kill); }
     if(seq!==loadSeq) return false;
-    if(state.data&&state.authed){
-      const d=diffUpdateFx(snapshotOf(state.data),snapshotOf(next));
-      if(d.count){
-        updateFx={fresh:d.fresh,changed:d.changed,at:Date.now()};
-        state.updateNote={count:d.count,at:Date.now()};
-      }
-      const prevChatIds=new Set((state.data.chat_messages||[])
-        .map(m=>String(m.id)));
-      freshChatMessageIds=new Set((next.chat_messages||[])
-        .map(m=>String(m.id)).filter(id=>!prevChatIds.has(id)));
-    }else{
-      freshChatMessageIds=new Set();
-    }
     /* Perf (2026-12-06 superfast): payload-এর আসল data একই হলে
        (watchdog / 60s polling / duplicate SSE refetch) পুরো page
        re-render + localStorage write সম্পূর্ণ বাদ — চোখে কিছু
@@ -12745,6 +12763,19 @@ async function loadDataInner(){
     const sigNext=payloadSignature(next,state.tenantView);
     const hadData=!!(state.authed&&state.data);
     const unchanged=sigNext!==null&&sigNext===lastPayloadSig&&hadData;
+    if(hadData&&!unchanged){
+      const d=diffUpdateFx(snapshotOf(state.data),snapshotOf(next));
+      if(d.count){
+        updateFx={fresh:d.fresh,changed:d.changed,at:Date.now()};
+        state.updateNote={count:d.count,at:Date.now()};
+      }
+      const prevChatIds=new Set((state.data.chat_messages||[])
+        .map(m=>String(m.id)));
+      freshChatMessageIds=new Set((next.chat_messages||[])
+        .map(m=>String(m.id)).filter(id=>!prevChatIds.has(id)));
+    }else{
+      freshChatMessageIds=new Set();
+    }
     state.data=next; state.authed=true; state.dataStale=false;
     lastLoadAt=Date.now();
     pushResyncQuiet();
@@ -12781,26 +12812,8 @@ async function loadDataInner(){
        খুললেই তৈরি থাকে। Hidden-এ chat read-markও নয়। */
     if(hadData&&typeof document!=="undefined"&&document.hidden){
       pendingRender=true;
-    }else if(hadData&&typeof document!=="undefined"
-        &&scrollRenderDecision(Date.now(),lastScrollAt,
-          scrollDeferFirstAt)==="defer"){
-      /* Scroll চলছে — render থামার পর; বারবার SSE এলেও timer
-         একটাই, 1.5s cap-এ জোর করে render (data আটকে নয়)। */
-      if(!scrollDeferFirstAt) scrollDeferFirstAt=Date.now();
-      if(!scrollDeferTimer)
-        scrollDeferTimer=setTimeout(()=>{
-          scrollDeferTimer=null;
-          if(document.hidden){ pendingRender=true;
-            scrollDeferFirstAt=0; return; }
-          if(scrollRenderDecision(Date.now(),lastScrollAt,
-              scrollDeferFirstAt)==="defer"){
-            scrollDeferTimer=setTimeout(()=>{
-              scrollDeferTimer=null; scrollDeferFirstAt=0;
-              markVisibleChatRead(); render(); },200);
-            return; }
-          scrollDeferFirstAt=0;
-          markVisibleChatRead(); render();
-        },200);
+    }else if(hadData&&typeof document!=="undefined"){
+      if(scrollDeferTimer===null) flushBackgroundRender();
     }else{
       /* Visible thread read-state render-এর আগেই clear; পরে
          আরেকটা render দিয়ে badge মোছার দরকার নেই। */
@@ -14283,9 +14296,13 @@ function init(){
     dsTick++;
     if(state.decisionSlideShownAt&&
         Date.now()-state.decisionSlideShownAt>20000){
-      state.decisionSlideMinimized=true; render(); return; }
-    if(dsTick%3===0&&decisionSlideItems(state.data).length>1){
-      state.decisionSlideIdx++; render(); }
+      state.decisionSlideMinimized=true;
+    }else if(dsTick%3===0&&decisionSlideItems(state.data).length>1){
+      state.decisionSlideIdx++;
+    }else return;
+    el.outerHTML=decisionSlideHtml(state.data,{hide:
+      parseRoute().page==="decisions"||isReadOnlyView()||
+      state.data.principal_kind!=="owner"});
   },5000);
   /* Cached last payload: reload-এ সঙ্গে সঙ্গে dashboard (stale badge),
      পেছনে fresh fetch — login/error flash নয় (Alex 2026-12-05)। */
