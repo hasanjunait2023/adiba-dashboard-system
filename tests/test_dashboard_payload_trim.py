@@ -35,6 +35,22 @@ class SliceMapTest(unittest.TestCase):
         self.assertIn("decision_requests",
                       app.DASH_SLICES["decisions"])
         self.assertIn("chat_messages", app.DASH_SLICES["chats"])
+        self.assertIn("decision_requests",
+                      app.DASH_SLICES["projects"])
+        # প্রতি route-এর পূর্ণ needs (React field introspection)
+        needs = {
+            "home": {"tasks", "mentors", "headline_counts"},
+            "kanban": {"tasks", "headline_counts"},
+            "timeline": {"tasks"},
+            "decisions": {"decision_requests", "decision_responses"},
+            "chats": {"chat_threads", "chat_messages"},
+            "agents": {"teams", "tasks"},
+            "projects": {"spaces", "tasks", "engines",
+                         "mentor_gates", "decision_requests"},
+        }
+        for route, keys in needs.items():
+            self.assertTrue(keys <= set(app.DASH_SLICES[route]),
+                            f"{route} missing {keys-set(app.DASH_SLICES[route])}")
 
     def test_hub_only_home_agents(self):
         self.assertEqual(app.DASH_HUB_SLICES,
