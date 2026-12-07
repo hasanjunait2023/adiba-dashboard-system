@@ -80,7 +80,7 @@ export function TaskFlow() {
   const [openKeys, setOpenKeys] = useState<Record<string, boolean>>({});
 
   const load = useCallback(() => {
-    fetch("/api/v1/task-flow?limit=30&tenant=adiba", { credentials: "same-origin" })
+    fetch("/api/v1/task-flow?limit=30&tenant=" + encodeURIComponent((() => { try { return localStorage.getItem("adiba-tenant-view") || "adiba"; } catch { return "adiba"; } })()), { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: Payload) => { setData(j); setError(null); })
       .catch((e: Error) => setError(e.message));
@@ -105,7 +105,7 @@ export function TaskFlow() {
         One animated canvas for all live work — no cards. Every task is a title note, and
         under it each step (Adiba origin, team hops, help branches, roadmap) is its own
         individual note, connected top to bottom by lines; tasks stack side by side. New
-        work appears automatically (live, no reload) and stays until the work is done, then
+        work appears on refresh and stays until the work is done, then
         it moves to Completed today. In this preview the connected notes render as a list —
         the pan/zoom canvas stays in the <a href="/?ui=v1#/task-flow">current dashboard</a>.
       </p>

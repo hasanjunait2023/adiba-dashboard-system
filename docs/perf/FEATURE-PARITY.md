@@ -4,7 +4,7 @@ Auto-extracted from code at main HEAD. Rule: a route switches old->new only when
 
 ## Hash routes (22)
 
-- `#/agents` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/agents` | old: api/dashboard.js | new: web/src/Agents.tsx | e2e: web/tests/projects-agents-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, tenant switch/hub send stay old UI)
 - `#/alerts` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/blockers` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/brain` | old: api/dashboard.js | new: - | e2e: - | todo
@@ -22,11 +22,11 @@ Auto-extracted from code at main HEAD. Rule: a route switches old->new only when
 - `#/mentor-discovery` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/office` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/project` | old: api/dashboard.js | new: - | e2e: - | todo
-- `#/projects` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/projects` | old: api/dashboard.js | new: web/src/Projects.tsx | e2e: web/tests/projects-agents-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, quick-dispatch/next-steps/detail stay old UI)
 - `#/risk` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/search` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/task-flow` | old: api/dashboard.js + api/chunk-task-flow.js | new: web/src/TaskFlow.tsx | e2e: web/tests/decisions-taskflow-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, pan/zoom canvas stays old UI)
-- `#/team` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/team` | old: api/dashboard.js | new: web/src/Agents.tsx | e2e: web/tests/projects-agents-parity.test.mjs | ported (visual/data diff pending checker; queue alarm parity, aggregate stats pending)
 
 ## API endpoints path== (63) + startswith prefixes
 

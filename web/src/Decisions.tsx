@@ -49,6 +49,7 @@ export function Decisions() {
   const [responses, setResponses] = useState<DecisionResponse[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [query, setQuery] = useState("");
+  const [tenantView, setTenantView] = useState<string | null>(null);
 
   useEffect(() => {
     let cancelled = false;
@@ -58,6 +59,7 @@ export function Decisions() {
         if (cancelled) return;
         setRequests(Array.isArray(payload.decision_requests) ? (payload.decision_requests as DecisionRequest[]) : []);
         setResponses(Array.isArray(payload.decision_responses) ? (payload.decision_responses as DecisionResponse[]) : []);
+        setTenantView(typeof payload.tenant_view === "string" ? payload.tenant_view : null);
       })
       .catch((e: Error) => { if (!cancelled) setError(e.message); });
     return () => { cancelled = true; };
@@ -84,7 +86,7 @@ export function Decisions() {
 
   return (
     <main className="main">
-      <h1>Decision Inbox</h1>
+      <h1>Decision Inbox{tenantView ? <> <span className="pill">{tenantView}</span></> : null}</h1>
       <p className="muted">
         Boss, every decision awaiting you, oldest first. The age pill turns{" "}
         <b>yellow at 24h</b> and <b>red at 72h</b>. Write a note and send —
