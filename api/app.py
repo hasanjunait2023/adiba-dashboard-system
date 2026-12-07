@@ -6145,6 +6145,39 @@ def background_jobs_filter_error(principal, qs):
     return None
 
 
+def board_taskflow_filter_error(principal, qs):
+    """GET /board + /task-flow-এ অসমর্থিত filter guard।
+
+    এই দুই endpoint শুধু tenant view (+ task-flow-তে limit) পড়ে
+    (febe1605 সুপারিশ ২: ?status= silently ignored — board/task
+    payload-এ status থাকায় caller ভাবত filter কাজ করছে, superset
+    ফেরত যেত। Caller audit febe1705: dashboard task-flow-তে শুধু
+    limit+tenant পাঠায়, board-এ সরাসরি fetch-ই নেই (SSE tenant
+    মাত্র) — কেউ status= পাঠায় না, তাই filter বাস্তবায়ন নয়,
+    cross/jobs/background-jobs pattern-এ স্পষ্ট error)। অন্য
+    tenant-এর মান (from_tenant/to_tenant/owner, duplicate-সহ scan)
+    থাকলে non-owner-এর 403 scope_denied আগে, নইলে non-empty
+    status/from_tenant/to_tenant/owner → 400। খালি মান উপস্থিত
+    নয়; tenant/limit অক্ষত। ফেরত (status, payload) অথবা None।"""
+    present = [(param, wanted)
+               for param in ("from_tenant", "to_tenant", "owner")
+               for wanted in (qs.get(param) or [])
+               if wanted]
+    if (principal["kind"] != "owner"
+            and any(wanted != principal["tenant"]
+                    and not (param == "owner" and wanted == "own")
+                    for param, wanted in present)):
+        return 403, {"error": "scope_denied",
+                     "required_scope": "read:all"}
+    if present:
+        return 400, {"error": f"{present[0][0]} filter সমর্থিত নয়; "
+                              "?tenant= view ব্যবহার করুন"}
+    if any(qs.get("status") or []):
+        return 400, {"error": "status filter সমর্থিত নয়; "
+                              "?tenant= view ব্যবহার করুন"}
+    return None
+
+
 def fetch_cross_tasks(principal, view, limit, status=None):
     """নিজে জড়িত cross-task (RLS sender+receiver; owner view scoped)।"""
     conn = db_connect()
@@ -7779,6 +7812,22 @@ class Handler(BaseHTTPRequestHandler):
         self._send_json(status_code, payload)
         return True
 
+    def _reject_board_taskflow_filter(self, principal, parsed):
+        """board/task-flow status= guard (febe1705): reject হলে
+        True (error পাঠানো হয়ে গেছে), নইলে False। 403-এ log।"""
+        error = board_taskflow_filter_error(
+            principal, parse_qs(parsed.query))
+        if error is None:
+            return False
+        status_code, payload = error
+        if status_code == 403:
+            sys.stderr.write(
+                f"board_taskflow_filter_denied "
+                f"tenant={principal['tenant']} "
+                f"agent={principal['agent']} path={parsed.path}\n")
+        self._send_json(status_code, payload)
+        return True
+
     def _origin_ok(self):
         """POST CSRF defense-in-depth (সিদ্ধান্ত docstring-এ)।"""
         if self.headers.get("Sec-Fetch-Site", "").strip() == "cross-site":
@@ -8219,6 +8268,11 @@ class Handler(BaseHTTPRequestHandler):
             view = self._tenant_view(principal, parsed.query)
             if view is None:
                 return
+            # status/from_tenant/to_tenant/owner silently ignore
+            # নয় (febe1705): অন্য tenant 403, নিজের/owner/status
+            # 400; tenant/limit অক্ষত।
+            if self._reject_board_taskflow_filter(principal, parsed):
+                return
             raw_limit = (parse_qs(parsed.query).get("limit")
                          or [None])[0]
             payload = fetch_task_flow(principal, view, raw_limit)
@@ -8236,6 +8290,10 @@ class Handler(BaseHTTPRequestHandler):
             if view is None:
                 return
             if self._reject_owner_param(principal, parsed):
+                return
+            # status/from_tenant/to_tenant silently ignore নয়
+            # (febe1705): অন্য tenant 403, নিজের/status 400।
+            if self._reject_board_taskflow_filter(principal, parsed):
                 return
             self._send_cached_json(
                 path, principal, view,
