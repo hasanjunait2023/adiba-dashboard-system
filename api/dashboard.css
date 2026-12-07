@@ -6772,3 +6772,20 @@ html.is-scrolling .overview-panel{
     max-height:38dvh;overflow-y:auto}
   .install-banner{
     bottom:calc(92px + env(safe-area-inset-bottom))}}
+/* Tap targets (review loop 2026-12-07, ui_audit mobile): mentor
+   discovery links 22px, decision-slide title link 19px, Logout 31px
+   tall — WCAG 2.5.8 min 24px; touch/narrow-এ comfortable 44px।
+   Desktop pointer layout অপরিবর্তিত। */
+@media (max-width:760px),(pointer:coarse){
+  .md-links a{display:inline-flex;align-items:center;gap:6px;min-height:44px}
+  .ds-title{padding:7px 0;margin-top:0}
+  .side-foot [data-logout]{min-height:44px;padding-inline:14px}}
+/* Overlap bug (review loop, mobile 390px): .ov-edge (bottom 92px,
+   right) sat under .pa-root (Adiba presence, bottom 84px, right,
+   z 9990, pointer-events:none) — avatar drawn over the button and a
+   tap on the avatar opened Live overview. Presence visible হলে edge
+   tab desktop-এর মতো right-middle; decision slide/bottom stack-এর
+   কারো সাথে ধাক্কা নেই। Drag করা inline position আগের মতোই জেতে। */
+@media (max-width:760px){
+  body:has(.pa-root:not([hidden])) .ov-edge{
+    top:50%;bottom:auto;transform:translateY(-50%)}}

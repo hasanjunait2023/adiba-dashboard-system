@@ -171,3 +171,10 @@ Browser: 120 → 360 rows (kept across a live re-render) → collapse to 120, fo
 | R24 | `kpis(D)` is called about 17 times per render (shell badges plus page sections), and each call scans the full task list. | Memoized per synchronous pass for the same `D`. The memo is cleared by microtask **and at `render()` start**, so a same-tick data patch is never stale. Calls with `nowMs` bypass the memo. Callers were audited: none mutate the result. `tests/test_kpis_memo.js`. |
 
 **Route-switch benchmark** (30 switches across 10 routes, 3 runs each, the whole PR #5 vs origin/main): p50 **55–68 → 39–46ms**, p90 **94–107 → 65–77ms** (about −25% to −30%). JS 98/102 (the 4 failures are O2).
+
+## Loop round 12: mobile tap targets and floating-layer overlap
+
+| # | Finding | Fix |
+|---|---|---|
+| R25 | ui_audit mobile: Mentor Discovery links were 22px tall (×17), the decision-slide title link 19px, and Logout 31px. WCAG 2.5.8 requires at least 24px. | Under `(max-width:760px),(pointer:coarse)`: `.md-links a` gets min-height 44px, `.ds-title` gets 7px vertical padding, and Logout gets min-height 44px. Desktop pointer layout is unchanged. Re-measured: 0 small taps on home, kanban and mentor-discovery. |
+| R26 | **Overlap bug (mobile 390px):** `.ov-edge` (Live overview tab, bottom 92px, right) sat under `.pa-root` (Adiba presence, bottom 84px, right, z 9990, `pointer-events:none`). The avatar was drawn over the tab, and a tap on the avatar opened Live overview. | While presence is visible on mobile, the edge tab moves to right-middle, as on desktop. Verified: no overlap with presence or the decision slide, and the tab still receives the tap. A dragged inline position still takes precedence. |

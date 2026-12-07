@@ -18,17 +18,17 @@
  },
  "dashboard.css": {
   "min_file": "dashboard.min.css",
-  "source_sha256": "af0082bf302193e1c1e9a5d2f378d977381f6dc983ae4171493fdddbb4054664",
-  "min_sha256": "f026400c596457f76cc92959f67af9fa7937caa69baeb1e6dd18c0184e06849c",
+  "source_sha256": "884ebf8015c0313e03be59e2f96db0fadca728a9f09b5b9aee836d27d0e13a78",
+  "min_sha256": "f608dd9e674c25155ab45a8d94c248bd0bf5619d185ce32207cd229d76828e16",
   "source": {
-   "raw": 374198,
-   "gzip": 85136,
-   "brotli": 66897
+   "raw": 375312,
+   "gzip": 85590,
+   "brotli": 67237
   },
   "min": {
-   "raw": 293033,
-   "gzip": 54297,
-   "brotli": 43354
+   "raw": 293362,
+   "gzip": 54404,
+   "brotli": 43387
   },
   "budget_br": 30000,
   "budget_pass": false
