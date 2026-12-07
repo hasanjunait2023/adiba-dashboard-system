@@ -9156,7 +9156,7 @@ function voiceKeyCardHtml(D){
     <p class="small muted">Key সরাসরি VPS-এর secure file-এ (600) যাবে,
       provider-এ যাচাইয়ের পর। এখানে দেখানো/store করা হয় না;
       Tier C সিদ্ধান্ত voice-এ approval নয়।</p>
-    <p><input id="voice-key-input" name="adiba-voice-provider-key"
+    <p><label class="sr-only" for="voice-key-input">ElevenLabs API key</label><input id="voice-key-input" name="adiba-voice-provider-key"
       type="password" autocomplete="new-password" data-1p-ignore
       data-lpignore="true" data-bwignore data-form-type="other"
       autocapitalize="off" autocorrect="off" spellcheck="false"
@@ -9254,7 +9254,7 @@ function watcherCardHtml(D){
   const topicBlock=watcherState.topic
     ?`<p class="small">ফোনে <b>ntfy</b> app install করে এই topic
         subscribe করুন বস (কারো সঙ্গে share নয়):</p>
-      <p><input id="watcher-ntfy-topic" readonly
+      <p><label class="sr-only" for="watcher-ntfy-topic">ntfy topic</label><input id="watcher-ntfy-topic" readonly
         value="${esc(watcherState.topic)}" aria-label="ntfy topic"
         style="${inp}"></p>
       <p style="display:flex;gap:8px;flex-wrap:wrap">
@@ -9270,7 +9270,7 @@ function watcherCardHtml(D){
       <b>Workers Scripts Edit</b> + <b>Workers KV Storage Edit</b>,
       শুধু নিজের account। Token সরাসরি VPS secure file-এ (600)
       যাবে, Cloudflare-এ যাচাইয়ের পর; এখানে দেখানো/store হয় না।</p>
-    <p><input id="watcher-cf-input" name="adiba-watcher-cf-token"
+    <p><label class="sr-only" for="watcher-cf-input">Cloudflare scoped API token</label><input id="watcher-cf-input" name="adiba-watcher-cf-token"
       type="password" autocomplete="new-password" data-1p-ignore
       data-lpignore="true" data-bwignore data-form-type="other"
       autocapitalize="off" autocorrect="off" spellcheck="false"
