@@ -25,4 +25,7 @@ assert(css.includes("--z-modal:120"), "z token");
 assert(css.includes("bottom:calc(150px"), "floating layer offset");
 // FE11 bell exact count
 assert(js.includes('class="n-badge" title='), "bell exact count");
+assert(js.includes("overlayInvolved"), "overlay guard");
+assert(js.includes(".notif-panel,.agent-menu,.task-drawer"), "overlay sel");
+assert(js.includes('querySelector(".topbar .n-badge")'), "bell badge update");
 console.log("perf-phase1 checks PASS");

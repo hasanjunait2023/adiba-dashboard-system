@@ -11928,7 +11928,15 @@ function render(){
       tpl.innerHTML=sprite+html;
       const frag=tpl.content;
       const newShell=frag.querySelector(".shell");
-      if(newShell&&newShell.className===oldShell.className){
+      /* Overlay guard (checker FAIL fix): bell/agent menu/drawer/
+         modal/nav-backdrop খোলা বা বন্ধ হওয়ার render-এ region
+         swap নয় — full render, নইলে overlay আটকে থাকে। */
+      const overlaySel=".notif-panel,.agent-menu,.task-drawer,"
+        +".task-drawer-back,.nav-backdrop,.modal-back,.palette";
+      const overlayInvolved=!!(appEl.querySelector(overlaySel)
+        ||frag.querySelector(overlaySel));
+      if(newShell&&newShell.className===oldShell.className
+          &&!overlayInvolved){
         const swapRegion=(sel)=>{
           const oldEl=appEl.querySelector(sel);
           const newEl=frag.querySelector(sel);
@@ -11968,6 +11976,14 @@ function render(){
         const newBn=frag.querySelector(".bottom-nav");
         if(oldBn&&newBn&&oldBn.outerHTML!==newBn.outerHTML)
           oldBn.replaceWith(newBn);
+        const oldBell=appEl.querySelector(".topbar .n-badge");
+        const newBell=frag.querySelector(".topbar .n-badge");
+        if(oldBell&&newBell&&oldBell.outerHTML!==newBell.outerHTML)
+          oldBell.replaceWith(newBell);
+        else if(oldBell&&!newBell) oldBell.remove();
+        else if(!oldBell&&newBell){
+          const bellBtn=appEl.querySelector("[data-notif-toggle]");
+          if(bellBtn) bellBtn.appendChild(newBell); }
         const stamp=appEl.querySelector("[data-generated-at]");
         if(stamp) stamp.textContent=fmtDate(D.generated_at);
         regionSwapped=true;
