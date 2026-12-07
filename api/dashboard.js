@@ -1922,7 +1922,7 @@ function projectRunningHtml(sum, now){
       longest?` <span class="small muted">· longest ${stopwatchHtml(longest,now)}</span>`:""}</span>
     <span class="pm-run-stack" role="img"
       aria-label="Working teams: ${esc(r.teams.map(e=>displayTeamName(e.team)).join(", "))}">${
-      shown.map(e=>avatar(displayTeamName(e.team),"pm-run-avatar")).join("")}${
+      shown.map(e=>avatarUse(displayTeamName(e.team),"pm-run-avatar")).join("")}${
       extra?`<span class="pm-run-more" title="${esc(r.teams.slice(4)
         .map(e=>displayTeamName(e.team)).join(", "))}">+${extra}</span>`:""}</span>
     <span class="pm-run-teams small">${r.teams.map(e=>
@@ -2166,7 +2166,7 @@ function runningByTeamHtml(D, now){
           e.currentTitle?`current work ${esc(currentText)}`
             :"no current task"}, ${esc(statsText)}.
           Open Kanban filtered to this team">
-        ${avatar(displayTeamName(e.team),"rbt-avatar")}
+        ${avatarUse(displayTeamName(e.team),"rbt-avatar")}
         <span class="rbt-main"><b class="rbt-name" title="${esc(displayTeamName(e.team))}">${esc(displayTeamName(e.team))}</b>
           <span class="small muted rbt-counts" title="${esc(counts)}">${esc(counts)}</span>
           ${e.stale?`<span class="rbt-stale">${icon("clock")} STALE ${e.stale} · no progress 5m+</span>`:""}
@@ -2255,7 +2255,7 @@ function scheduledHtml(D, now){
           data-run-team="${esc(e.team)}"
           title="${esc(displayTeamName(e.team))}: ${esc(e.tasks.map(t=>t.title).join(", "))}"
           aria-label="${esc(displayTeamName(e.team))} — ${e.tasks.length} scheduled task${e.tasks.length>1?"s":""}. Open Kanban filtered to this team">
-          ${avatar(displayTeamName(e.team),"rbt-avatar")}
+          ${avatarUse(displayTeamName(e.team),"rbt-avatar")}
           <span class="sched-main"><b class="sched-name" title="${esc(displayTeamName(e.team))}">${esc(displayTeamName(e.team))}</b>
           <span class="small muted sched-counts">${e.tasks.length} scheduled</span></span>
         </button>
@@ -3782,13 +3782,17 @@ function taskTable(tasks){
       <td data-label="Progress" style="min-width:110px">${bar(t.progress_pct)}<span class="small muted">${t.progress_pct||0}%</span></td>
       <td data-label="Updated" class="small">${ago(t.updated_at)}${stopwatchHtml(t)?`<div>${stopwatchHtml(t)}</div>`:""}</td></tr>`).join("")}</tbody></table></div>`;
 }
+/* Perf (review loop): repeated list avatar inline SVG (~75 node,
+   ৪KB; একই নামের duplicate gradient id) — chain feed 60 event-এ
+   4.7k node। avatarUse: shared <symbol> sprite + <use> (Kanban-এর
+   একই পথ), প্রতি row 3 node। */
 function chainFeed(events, limit){
   const ev=(events||[]).slice(0,limit||30);
   if(!ev.length) return emptyState("No activity yet","Dispatches and handoffs will appear here in real time.");
   const evIcon={dispatch:""+icon("arrow")+"",handoff:""+icon("users")+"",submit:""+icon("send")+"",verify:""+icon("search")+"",report:""+icon("clipboard")+"",
     decision:""+icon("scale")+"",status_change:""+icon("refresh")+""};
   return `<ul class="feed">${ev.map(e=>`<li>
-    <div class="rowflex">${avatar(e.from_actor)}<div>
+    <div class="rowflex">${avatarUse(e.from_actor)}<div>
       <b>${esc(e.from_actor)}</b> ${evIcon[e.event_type]||"•"} <b>${esc(e.to_actor)}</b>
       <span class="pill team">${esc(e.event_type)}</span>
       <div class="small muted">${esc(e.task_key)}${e.note?" · "+esc(e.note):""}</div>
@@ -10018,7 +10022,7 @@ function pageProjectsNextSteps(D,sums){
         aria-hidden="true"></span><b>Working now (${working.length})</b>
         <span class="pm-run-stack">${[...new Set(working.map(
           it=>it.owner_team||"the team"))].slice(0,4).map(
-          t=>avatar(displayOwnerName(t),"pm-run-avatar")).join("")}</span>
+          t=>avatarUse(displayOwnerName(t),"pm-run-avatar")).join("")}</span>
         <span class="small muted">dispatched — team is on it</span></div>
       ${working.map(it=>nextStepRowHtml(it,D,sum)).join("")}</div>`:"";
     const pipe=["research","analysis","planning","ready"].map(st=>

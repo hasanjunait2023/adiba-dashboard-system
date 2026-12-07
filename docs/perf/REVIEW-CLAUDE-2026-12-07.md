@@ -178,3 +178,12 @@ Browser: 120 → 360 rows (kept across a live re-render) → collapse to 120, fo
 |---|---|---|
 | R25 | ui_audit mobile: Mentor Discovery links were 22px tall (×17), the decision-slide title link 19px, and Logout 31px. WCAG 2.5.8 requires at least 24px. | Under `(max-width:760px),(pointer:coarse)`: `.md-links a` gets min-height 44px, `.ds-title` gets 7px vertical padding, and Logout gets min-height 44px. Desktop pointer layout is unchanged. Re-measured: 0 small taps on home, kanban and mentor-discovery. |
 | R26 | **Overlap bug (mobile 390px):** `.ov-edge` (Live overview tab, bottom 92px, right) sat under `.pa-root` (Adiba presence, bottom 84px, right, z 9990, `pointer-events:none`). The avatar was drawn over the tab, and a tap on the avatar opened Live overview. | While presence is visible on mobile, the edge tab moves to right-middle, as on desktop. Verified: no overlap with presence or the decision slide, and the tab still receives the tap. A dragged inline position still takes precedence. |
+
+## Loop round 13: avatar sprite for repeated lists; audit false positives
+
+| # | Finding | Fix |
+|---|---|---|
+| R27 | The Chain feed (and running-by-team, scheduled, project running rows) rendered a **full inline avatar SVG per row**: about 75 nodes (defs, gradients, clipPath) and about 4KB each. Repeating a name also repeated the same gradient IDs in the DOM, which is invalid HTML. Chain main was **4,766 nodes** for 60 events. | These lists now use `avatarUse` (a shared `<symbol>` sprite plus `<use>`, 3 nodes per row), the same path Kanban already uses. All callers render inside `render()`, so the sprite always contains their defs. Chain main is **746 nodes (−84%)** and the page total went from 6,312 to 2,362. Live-update check: a new actor in a chain event gives 0 dangling `<use>`. |
+| R28 | ui_audit "clipped" counted `.sr-only` labels, which are visually hidden by design: 4–5 false positives on every page. | The harness skips `.sr-only`. Real clipped text across 35 routes × 3 viewports: **0**. |
+
+ui_audit: 0 errors, 0 overflow, 0 empty, 0 clipped. 3 small taps remain on mobile (down from about 50 before R25). JS 98/102.

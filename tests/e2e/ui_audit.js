@@ -62,7 +62,7 @@ const VPS={desktop:{width:1440,height:900},tablet:{width:820,height:1180},mobile
      const r=el.getBoundingClientRect(); if(!r.width||!r.height) continue;
      const s=getComputedStyle(el); if(s.visibility==="hidden"||s.display==="none") continue;
      if(r.right>vw+2&&!isScrollable(el)&&out.offRight.length<6) out.offRight.push((el.className&&String(el.className).slice(0,40))||el.tagName);
-     if(el.children.length===0&&el.textContent.trim()&&el.scrollWidth>el.clientWidth+2&&s.textOverflow!=="ellipsis"&&/(hidden|clip)/.test(s.overflowX)) out.clipped++;
+     if(el.children.length===0&&!el.closest(".sr-only")&&el.textContent.trim()&&el.scrollWidth>el.clientWidth+2&&s.textOverflow!=="ellipsis"&&/(hidden|clip)/.test(s.overflowX)) out.clipped++;
      if(vw<500&&(el.tagName==="BUTTON"||el.tagName==="A")&&(r.height<32||r.width<32)) out.smallTaps++;
     }
     out.domNodes=document.getElementsByTagName("*").length;
