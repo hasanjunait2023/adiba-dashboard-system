@@ -131,3 +131,13 @@ CDP CPU profile of 10 kanban re-renders (500 tasks, desktop):
 - `render` self (shell innerHTML parse) is about 80ms/render. **O1 is still the main lever**: route change rebuilds the whole shell, sidebar and panels included. Only region swap or virtualization will bring this under 16ms.
 - `replaceWith` (swapRegion) is about 13ms. No listener, DOM, or heap growth across 60 renders (no leak).
 - `tickStopwatches` `getClientRects` is cheap unless layout is dirty. It runs on the 1 Hz interval only, so no change.
+
+## Loop round 8: O1 partial, kanban column paging
+
+| # | Finding | Fix |
+|---|---|---|
+| R17 | Kanban rendered every card of every column. With a 500-task payload that was Running 84 + Blocked 166 cards × 21 nodes, **8,566 DOM nodes**, and each route change cost 100–160ms (innerHTML parse dominated the profile). | Non-done columns reuse the Done column's existing paging pattern: the first 40 cards (payload is `updated_at DESC`, so latest first), then "Show 80 more", and "Show less" once everything is shown. The badge still shows the full total. Expansion is kept in `state.kcolVisible`, keyed by column and filter, so live SSE re-renders don't collapse an opened column. Existing `.kcol .done-more-btn` styles are reused, and focus returns to the button after each click. |
+
+**Measured (same mock, desktop):** DOM 8,566 → **3,950** (−54%). Kanban re-render went from 85–160ms to **68–93ms**. Browser click test: 40 → 120 → (re-render keeps 120) → 166 → collapse to 40, focus kept, 0 page errors. `tests/test_kanban_column_paging.js` added.
+
+Remaining cost is the shell innerHTML on route change (~45ms). The next step is to extend region swap to route changes (swap main + sub + nav `aria-current` only).

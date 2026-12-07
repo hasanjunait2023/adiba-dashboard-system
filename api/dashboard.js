@@ -68,6 +68,7 @@ const state = {
         ?"comfortable":"compact"; }
     catch(e){ return "compact"; } })(),
   doneVisible:{}, /* Done recent-10 expansion, per board/filter/tenant */
+  kcolVisible:{}, /* Kanban non-done column paging (perf O1), per column/filter */
   /* Kanban mode (Alex 2026-12-06; DB sync 0057): normal large
      canvas is default; interactive is the n8n/Organization-Tree
      zoom-pan board. Synced via /api/v1/preferences like density
@@ -3539,6 +3540,44 @@ function doneContextKey(board){
   return JSON.stringify(
     ["kanban",state.tenantView,f.project,f.team,f.device,f.gate]);
 }
+/* Perf O1 (review loop 2026-12-07): বড় column (Running 84,
+   Blocked 166 card) পুরোটা render-এ kanban 8.5k DOM node, route
+   বদলে ~100ms। Done column-এর একই pattern: প্রথম KCOL_PAGE_SIZE
+   card (payload order = সর্বশেষ update আগে), তারপর "Show N more";
+   badge সংখ্যা আগের মতোই পুরো total। Expansion per column+filter
+   state-এ থাকে, তাই live re-render-এ খোলা column বন্ধ হয় না। */
+const KCOL_PAGE_SIZE=40;
+function nextKcolVisibleCount(current,total){
+  const shown=Math.max(KCOL_PAGE_SIZE,num(current)||KCOL_PAGE_SIZE);
+  return shown>=num(total)?KCOL_PAGE_SIZE
+    :Math.min(num(total),shown+KCOL_PAGE_SIZE*2);
+}
+function kanbanColumnCardsHtml(col,items,pool){
+  const total=items.length;
+  const context=JSON.stringify([col,doneContextKey("kanban")]);
+  if(total<=KCOL_PAGE_SIZE)
+    return items.map(t=>taskCard(t,pool)).join("");
+  const visible=Math.min(total,Math.max(KCOL_PAGE_SIZE,
+    num(state.kcolVisible[context])||KCOL_PAGE_SIZE));
+  const remaining=total-visible;
+  const nextCount=Math.min(KCOL_PAGE_SIZE*2,remaining);
+  const label=remaining?`Show ${nextCount} more`:"Show less";
+  const detail=remaining?`${remaining} hidden`:`first ${KCOL_PAGE_SIZE} only`;
+  const id=`kcol-cards-${col}`;
+  return `<div class="kcol-cards" id="${id}">${items.slice(0,visible)
+      .map(t=>taskCard(t,pool)).join("")}</div>
+    <div class="done-more kcol-more" data-kcol-total="${total}">
+      <div class="done-more-meta" aria-live="polite">Showing ${visible} of ${total} · latest first</div>
+      <button type="button" class="done-more-btn"
+        data-kcol-more="${esc(col)}" data-kcol-context="${esc(context)}"
+        data-kcol-total="${total}" aria-expanded="${visible>KCOL_PAGE_SIZE}"
+        aria-controls="${id}"
+        aria-label="${label} tasks, ${detail}. Showing ${visible} of ${total}">
+        <span>${label}</span><span class="done-more-older">${detail}</span>
+        ${icon(remaining?"chevronDown":"chevronUp")}
+      </button>
+    </div>`;
+}
 function doneColumnHtml(board,items){
   const sorted=sortDoneTasks(items);
   const total=sorted.length;
@@ -3569,7 +3608,7 @@ function doneColumnHtml(board,items){
     </div>`;
 }
 if(typeof module!=="undefined" && module.exports){
-  module.exports={esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
+  module.exports={kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
     dailyReportText,mentorIdForSpace,isMentorSpaceKey,spaceKeyForMentorId,mentorDisplayLabel,displaySpaceName,displayTeamName,displayOwnerName,displayChatAgentName,displayChatThreadName,spaceKind,groupedSpaces,countBy,STATUS_META,OPEN_STATUSES,
     isStaleTask,isNoPickupTask,pickupFlag,isSpawnLessTask,spawnFlag,boardTruth,boardTruthCard,decisionAge,fmtAge,attentionQueue,snoozedAttention,
     acknowledgedAttention,
@@ -5993,7 +6032,7 @@ function pageKanban(D){
       ?`<span class="pill team" data-done-total="${badgeN}" title="${badgeN} done tasks total" aria-label="${badgeN} done tasks total">${badgeN}</span>`
       :`<span class="pill team" title="${badgeN} tasks${unfiltered&&k.hasAggregate?" (board total; cards show the latest updates)":" shown"}">${badgeN}</span>`;
     const body=c.state==="done"?doneColumnHtml("kanban",items)
-      :items.length?items.map(t=>taskCard(t,D.tasks)).join("")
+      :items.length?kanbanColumnCardsHtml(c.state,items,D.tasks)
       :'<p class="muted small" style="text-align:center">Empty</p>';
     return `<div class="kcol" data-col="${ci}" data-state="${c.state}"><h3>${c.title}${badge}</h3>
     ${c.note?`<p class="small muted kcol-note">${esc(c.note)}</p>`:""}
@@ -13739,6 +13778,21 @@ function init(){
         }
         toast(message,"error","Message not sent");
       }
+      return; }
+    const kcolMore=e.target.closest("[data-kcol-more]");
+    if(kcolMore){ e.preventDefault(); e.stopPropagation();
+      const context=kcolMore.dataset.kcolContext;
+      const collapsing=(state.kcolVisible[context]||KCOL_PAGE_SIZE)>=
+        num(kcolMore.dataset.kcolTotal);
+      state.kcolVisible[context]=nextKcolVisibleCount(
+        state.kcolVisible[context],kcolMore.dataset.kcolTotal);
+      render();
+      const nextBtn=[...document.querySelectorAll("[data-kcol-more]")]
+        .find(btn=>btn.dataset.kcolContext===context);
+      if(nextBtn){ nextBtn.focus({preventScroll:true});
+        if(collapsing) nextBtn.scrollIntoView(
+          {block:"nearest",inline:"nearest",
+           behavior:reducedMotion?"auto":"smooth"}); }
       return; }
     const doneMore=e.target.closest("[data-done-more]");
     if(doneMore){ e.preventDefault(); e.stopPropagation();
