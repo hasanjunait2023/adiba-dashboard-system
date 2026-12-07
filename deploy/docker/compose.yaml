@@ -17,6 +17,10 @@ services:
       ADIBA_INSTANCE: container
       MALLOC_ARENA_MAX: "2"   # arena retention fix 0158 (2026-12-07): glibc arena সীমা
       ADIBA_PAYLOAD_METRIC: "1"  # FEBE0505 payload byte metric explicit on (checker শর্ত 2026-12-07; "0"=বন্ধ)
+      ADIBA_RESP_WARM_MIN_INTERVAL: "10"  # Step A poll-cache coalesce (perf-2014, checker conditions); rollback: 4 line মুছে recreate
+      ADIBA_RESP_WARM_DEBOUNCE: "1"
+      ADIBA_RESP_WARM_MAX_WAIT: "10"
+      ADIBA_RESP_CACHE_TTL: "5"
     # Cutover parity (2026-12-06, Alex go-ahead): host code bind-mount ro —
     # static deploy (deploy_dashboard.sh, no-restart) container-এও সঙ্গে সঙ্গে
     # দেখা যায়, baked image stale হয়ে dashboard পিছিয়ে যাবে না। Code বদলে
