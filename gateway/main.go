@@ -1,7 +1,7 @@
 // Adiba dashboard Go gateway (Phase 3, PERFORMANCE-REARCHITECTURE-PLAN.md).
-// Stdlib-only first slice: reverse proxy to Python backend, pre-compressed
-// static serve, SSE hub with replay. chi/pgx/sqlc come when /api/v2 read
-// slices land; no external module is fetched for this slice.
+// Reverse proxy to Python backend, pre-compressed static serve, SSE
+// hub with replay, plus /api/v2 read slice (chi + pgx + sqlc, v2.go)
+// when GATEWAY_DATABASE_URL set; unset হলে v2-ও proxy fallback.
 package main
 
 import (
@@ -21,6 +21,9 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"github.com/go-chi/chi/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 type config struct {
@@ -30,6 +33,7 @@ type config struct {
 	publishKey  string
 	maxSSE      int
 	ratePerMin  int
+	databaseURL string
 }
 
 func envOr(key, def string) string {
@@ -47,6 +51,7 @@ func loadConfig() config {
 		backend:    envOr("GATEWAY_BACKEND", "http://127.0.0.1:8094"),
 		staticDir:  envOr("GATEWAY_STATIC_DIR", ""),
 		publishKey: os.Getenv("GATEWAY_PUBLISH_KEY"),
+		databaseURL: os.Getenv("GATEWAY_DATABASE_URL"),
 		maxSSE:     maxSSE,
 		ratePerMin: rate,
 	}
@@ -156,6 +161,7 @@ type server struct {
 	hub   *hub
 	proxy *httputil.ReverseProxy
 	limit *limiter
+	pool  *pgxpool.Pool // nil = /api/v2 proxy fallback
 }
 
 func securityHeaders(next http.Handler) http.Handler {
@@ -168,15 +174,20 @@ func securityHeaders(next http.Handler) http.Handler {
 }
 
 func (s *server) routes() http.Handler {
-	mux := http.NewServeMux()
-	mux.HandleFunc("GET /gateway/health", s.health)
-	mux.HandleFunc("GET /api/v2/events", s.sse)
-	mux.HandleFunc("POST /internal/publish", s.publish)
-	if s.cfg.staticDir != "" {
-		mux.Handle("GET /static/", http.StripPrefix("/static/", s.staticHandler()))
+	r := chi.NewRouter()
+	r.Get("/gateway/health", s.health)
+	r.Get("/api/v2/events", s.sse)
+	if s.pool != nil {
+		r.Get("/api/v2/tasks", s.tasksV2)
 	}
-	mux.Handle("/", s.proxy)
-	return securityHeaders(s.rateLimited(mux))
+	r.Post("/internal/publish", s.publish)
+	if s.cfg.staticDir != "" {
+		r.Handle("/static/*",
+			http.StripPrefix("/static/", s.staticHandler()))
+	}
+	r.NotFound(s.proxy.ServeHTTP)
+	r.MethodNotAllowed(s.proxy.ServeHTTP)
+	return securityHeaders(s.rateLimited(r))
 }
 
 func (s *server) rateLimited(next http.Handler) http.Handler {
@@ -198,6 +209,7 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 	json.NewEncoder(w).Encode(map[string]any{
 		"status": "ok", "gateway": true,
 		"sse_clients": s.hub.count(), "sse_dropped": s.hub.dropped.Load(),
+		"v2_read": s.pool != nil,
 	})
 }
 
@@ -353,6 +365,15 @@ func main() {
 	proxy.FlushInterval = -1 // SSE through proxy must flush immediately
 	s := &server{cfg: cfg, hub: newHub(cfg.maxSSE), proxy: proxy,
 		limit: &limiter{counts: map[string]int{}, window: time.Now(), limit: cfg.ratePerMin}}
+	if cfg.databaseURL != "" {
+		pool, err := openPool(context.Background(), cfg.databaseURL)
+		if err != nil {
+			log.Fatalf("bad GATEWAY_DATABASE_URL: %v", err)
+		}
+		s.pool = pool
+		defer pool.Close()
+		log.Printf("gateway /api/v2 read slice enabled (pgx pool)")
+	}
 	srv := &http.Server{
 		Addr: cfg.addr, Handler: s.routes(),
 		ReadHeaderTimeout: 10 * time.Second,

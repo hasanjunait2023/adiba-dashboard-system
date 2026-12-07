@@ -8,6 +8,10 @@ Environment=GATEWAY_ADDR=127.0.0.1:8105
 Environment=GATEWAY_BACKEND=http://127.0.0.1:8094
 EnvironmentFile=-/etc/adiba/gateway.env
 Restart=on-failure
+# /api/v2 pgx pool pgbouncer peer-auth: OS user adiba_api লাগবে
+# (pgbouncer.hba local peer); env file root:adiba_api 0640 রাখতে হবে।
+User=adiba_api
+Group=adiba_api
 NoNewPrivileges=true
 ProtectSystem=strict
 ProtectHome=true
