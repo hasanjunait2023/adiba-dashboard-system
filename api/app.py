@@ -3204,7 +3204,8 @@ def _static_entry(fname):
         # Phase 5 bundle: serve esbuild-minified variant only when
         # static-manifest.json source hash matches current source —
         # stale min can never ship; mismatch/missing -> source body.
-        if fname in ("dashboard.js", "dashboard.css"):
+        if fname in ("dashboard.js", "dashboard.css",
+                     "dashboard-critical.css"):
             try:
                 with open(os.path.join(_HERE, "static-manifest.json"),
                           encoding="utf-8") as fh:

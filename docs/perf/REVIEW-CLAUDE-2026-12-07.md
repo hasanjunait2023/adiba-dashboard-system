@@ -71,3 +71,23 @@ the docs and diff, ran all JS tests, `py_compile`, `go test`, and
 
 ### Measured
 ui_audit: 0 errors, 0 overflow, 0 empty pages. Route-change render: kanban 112ms, home 76ms, timeline 63ms (O1 still open). JS 88/92 (O2), gateway and web tests PASS.
+
+## Loop round 4 (main 03c9f26: gateway pgx/sqlc v2 slice, React Timeline+Chats, rollup writer)
+
+### Fixed on PR #3
+| # | Finding | Fix |
+|---|---|---|
+| R10 | `dashboard-critical.css` is **render-blocking** and was not minified: 133KB raw, with 104 comments parsed before first paint. | Added to the `build_static.py` targets and to the app.py manifest guard. Now 109KB raw, br 26.5KB→19.0KB (−28%). Verified locally: `/dashboard-critical.css` serves the min body. Test added. |
+| R11 | O13: `test_chg_hub.py` needed `PYTHONPATH=api`. | Self-contained now (`sys.path` insert). |
+
+### Reviewed OK
+- Gateway v2 tenant scoping: `set_config(..., is_local=true)` runs inside the tx, so nothing leaks under pgbouncer transaction pooling. Simple protocol is correct for pgbouncer. `SET LOCAL statement_timeout=3s`. go vet/test PASS.
+- React Timeline and Chats parity tests PASS.
+
+### Open (dev agent)
+| # | Item |
+|---|---|
+| O15 | **Every gateway v2 request makes an HTTP round-trip** to Python `/api/v1/session` for auth. That adds latency to each call, and the Python server stays in the hot path. Suggestion: a short TTL (≤5s) principal cache keyed by sha256(cookie or bearer), with revoke honored within the TTL, or verify the session/token in Go directly against the same DB tables. This is a security-sensitive change, so it needs a pen-test after. |
+| O14 (revised) | The full `dashboard.css` is now async-loaded, so its 30KB budget breach no longer blocks paint. The render-blocking budget is now covered by `dashboard-critical.css` (19KB br, PASS). Consider shrinking critical CSS further: 109KB raw is still large for "critical". |
+| O8 | Still open (HIGH): `change_log` retention. |
+| O12 | Still open: automate `build_static.py` in deploy. |

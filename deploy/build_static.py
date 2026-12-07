@@ -15,7 +15,11 @@ except ImportError:
     brotli = None
 
 TARGETS = [("dashboard.js", "dashboard.min.js", 150_000),
-           ("dashboard.css", "dashboard.min.css", 30_000)]
+           ("dashboard.css", "dashboard.min.css", 30_000),
+           # Render-blocking first-paint sheet (Claude review loop):
+           # 133KB raw with comments was parsed before first paint.
+           ("dashboard-critical.css", "dashboard-critical.min.css",
+            30_000)]
 
 
 # Reproducible build (Claude review loop 2026-12-07): unpinned npx

@@ -27,7 +27,15 @@ class TestStaticMinify(unittest.TestCase):
     def test_app_serves_min_only_on_hash_match(self):
         app = (API / "app.py").read_text(encoding="utf-8")
         self.assertIn("static-manifest.json", app)
-        self.assertIn('fname in ("dashboard.js", "dashboard.css")', app)
+        self.assertIn('fname in ("dashboard.js", "dashboard.css",', app)
+        self.assertIn('"dashboard-critical.css"):', app)
+
+    def test_critical_css_minified_within_budget(self):
+        # First-paint (render-blocking) sheet: minified + <=30KB br.
+        man = json.loads((API / "static-manifest.json").read_text())
+        entry = man["dashboard-critical.css"]
+        self.assertTrue(entry["budget_pass"])
+        self.assertLess(entry["min"]["raw"], entry["source"]["raw"])
 
 
 if __name__ == "__main__":

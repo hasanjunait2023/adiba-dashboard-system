@@ -32,5 +32,22 @@
   },
   "budget_br": 30000,
   "budget_pass": false
+ },
+ "dashboard-critical.css": {
+  "min_file": "dashboard-critical.min.css",
+  "source_sha256": "45df8648862467bbd8addab3e9b3aa5b8fcd7d17d1af160fad6dd0fc91b3d829",
+  "min_sha256": "29865b03b4b10e4746a766c9a88f4805caef3b139a51457e6484c4144acbb960",
+  "source": {
+   "raw": 133236,
+   "gzip": 31611,
+   "brotli": 26469
+  },
+  "min": {
+   "raw": 109130,
+   "gzip": 22196,
+   "brotli": 18959
+  },
+  "budget_br": 30000,
+  "budget_pass": true
  }
 }
