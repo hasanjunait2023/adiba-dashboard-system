@@ -16,7 +16,7 @@ assert((js.match(/class="kcol" data-col="\$\{ci\}"/g) || []).length >= 2,
 assert(js.includes("const kanbanFlip=captureKanbanFlip(sameRoute);"),
   "capture hook in render");
 assert(js.indexOf("captureKanbanFlip(sameRoute)") <
-       js.indexOf('if(!regionSwapped) appEl.innerHTML=sprite+html;'),
+       js.indexOf('if(!regionSwapped) appEl.innerHTML=html;'),
   "capture happens before innerHTML swap");
 assert(js.includes("playKanbanFlip(kanbanFlip);"), "play hook in render");
 // ghost drag mechanics

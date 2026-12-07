@@ -248,3 +248,24 @@ Tests:
 - `test_dashboard_home_redesign`, `test_perf_phase1` and `test_dashboard_code_split` were updated to pin the new guarantees.
 - JS suite 101/105; the 4 failures are the known missing-binary-asset tests (O2).
 - ui_audit: 105 runs, all clean.
+
+## Round 17 (R33): persistent avatar sprite (Org was the slowest route)
+
+On the Org page the avatar `<defs>` sprite held **3,238 nodes**: 42 character avatars × ~77 SVG nodes each, three times the size of `main` (1,054). It was rebuilt as an HTML string on every render (`AVATAR_SPRITE.clear()` and then `sprite+html`). Every SSE render then re-parsed it, compared it with `outerHTML` and replaced it. Avatars are deterministic from the name, so the sprite is now **persistent**:
+- It lives once in `<body>`, outside `#app`.
+- It is append-only: `flushAvatarSprite()` runs synchronously before the DOM swap, plus in a microtask for any other render path.
+- It is bounded by the number of distinct agent/team names.
+
+The old region-swap sprite sync code is removed.
+
+| 500-task mock | before | after |
+|---|---|---|
+| Org same-route re-render (steady) | 43–93 ms | 34–43 ms |
+| route-switch p50 / p90 | 39–46 / 65–77 ms | 38 / 54 ms |
+| dangling `<use>` refs (all routes; live new-team repro) | 0 | 0 |
+
+Tests:
+- `test_avatar_sprite_swap.js` was rewritten for the persistent sprite. It checks behaviour: dedupe, one batched append, only new symbols, and that the appended id matches the `<use>`.
+- `superfast`, `kanban_flip` and `number_motion` now use the new render-line literal. The ordering they guard is unchanged.
+- JS suite 101/105; the 4 failures are the known missing-asset tests.
+- ui_audit: 0 issues.

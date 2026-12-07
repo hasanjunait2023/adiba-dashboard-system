@@ -943,7 +943,35 @@ function avatarSvg(name, extraCls){
    হুবহু একই, শুধু পুনঃনির্মাণের CPU বাঁচে। Cache cap: নাম বিস্ফোরণে
    memory নয়। */
 const AVATAR_CACHE=new Map();
-const AVATAR_SPRITE=new Map(); /* id -> <symbol> html, প্রতি render-এ নতুন */
+/* Persistent avatar sprite (review loop R33): আগে sprite প্রতি render-এ
+   নতুন করে HTML string-এ বসত — Org page-এ 42 avatar × ~77 SVG node =
+   3,238 node (main-এর তিনগুণ) প্রতি SSE render-এ parse + outerHTML
+   compare + replace। Avatar নাম থেকে deterministic, তাই এখন sprite
+   #app-এর বাইরে body-তে একবার থাকে, নতুন নাম এলে শুধু সেই <symbol>
+   append (microtask — একই task-এ, paint-এর আগে; render-এর আগেও
+   synchronous flush)। Append-only, distinct agent/team নামে bounded। */
+const AVATAR_SPRITE=new Map(); /* id -> <symbol> html (persistent) */
+let avatarSpriteDefs=null, avatarSpriteMounted=new Set(),
+  avatarSpriteFlushQueued=false;
+function flushAvatarSprite(){
+  avatarSpriteFlushQueued=false;
+  if(typeof document==="undefined"||!document.body) return;
+  if(!avatarSpriteDefs||!avatarSpriteDefs.isConnected){
+    const svg=document.createElementNS("http://www.w3.org/2000/svg","svg");
+    svg.setAttribute("data-avatar-sprite","");
+    svg.setAttribute("width","0"); svg.setAttribute("height","0");
+    svg.setAttribute("aria-hidden","true");
+    svg.style.position="absolute";
+    avatarSpriteDefs=document.createElementNS("http://www.w3.org/2000/svg","defs");
+    svg.appendChild(avatarSpriteDefs);
+    document.body.prepend(svg);
+    avatarSpriteMounted=new Set();
+  }
+  let add="";
+  for(const [id,html] of AVATAR_SPRITE)
+    if(!avatarSpriteMounted.has(id)){ avatarSpriteMounted.add(id); add+=html; }
+  if(add) avatarSpriteDefs.insertAdjacentHTML("beforeend",add);
+}
 function avatarUse(name, extraCls){
   const full=avatar(name,extraCls);
   if(full.includes("<img")) return full; /* Adiba photo: sprite নয় */
@@ -955,6 +983,8 @@ function avatarUse(name, extraCls){
       full.lastIndexOf("</svg>"));
     AVATAR_SPRITE.set(id,
       `<symbol id="${id}" viewBox="0 0 52 52">${inner}</symbol>`);
+    if(!avatarSpriteFlushQueued&&typeof queueMicrotask==="function"){
+      avatarSpriteFlushQueued=true; queueMicrotask(flushAvatarSprite); }
   }
   return `<span class="avatar char ${esc(extraCls||"")}" title="${esc(nm)}" role="img" aria-label="${esc(nm)}"><svg viewBox="0 0 52 52" width="100%" height="100%" aria-hidden="true"><use href="#${id}"/></svg></span>`;
 }
@@ -3686,7 +3716,7 @@ function doneColumnHtml(board,items){
     </div>`;
 }
 if(typeof module!=="undefined" && module.exports){
-  module.exports={wheelZoom,bindWheelZooms,fmtWith,intlFmt,pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
+  module.exports={avatarUse,flushAvatarSprite,AVATAR_SPRITE,wheelZoom,bindWheelZooms,fmtWith,intlFmt,pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
     dailyReportText,mentorIdForSpace,isMentorSpaceKey,spaceKeyForMentorId,mentorDisplayLabel,displaySpaceName,displayTeamName,displayOwnerName,displayChatAgentName,displayChatThreadName,spaceKind,groupedSpaces,countBy,STATUS_META,OPEN_STATUSES,
     isStaleTask,isNoPickupTask,pickupFlag,isSpawnLessTask,spawnFlag,boardTruth,boardTruthCard,decisionAge,fmtAge,attentionQueue,snoozedAttention,
     acknowledgedAttention,
@@ -11976,7 +12006,6 @@ function render(){
     clearTimeout(scrollDeferTimer); scrollDeferTimer=null;
     scrollDeferFirstAt=0;
   }
-  AVATAR_SPRITE.clear();
   kpisMemo=null; /* একই tick-এ data patch-এর পর render-ও fresh kpis */
   const D=state.data;
   if(!state.authed||!D){ renderLogin(); return; }
@@ -12164,8 +12193,9 @@ function render(){
     .map(m=>m.thread_key));
   const savedWin={x:window.scrollX,y:window.scrollY};
   const kanbanFlip=captureKanbanFlip(sameRoute);
-  const sprite=AVATAR_SPRITE.size
-    ?`<svg data-avatar-sprite width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${[...AVATAR_SPRITE.values()].join("")}</defs></svg>`:"";
+  /* R33: persistent sprite — new symbols land before the DOM swap,
+     so no <use> ever points at a missing id. */
+  flushAvatarSprite();
   captureNumberSnapshot();
   /* Perf Phase 1 (F1): same-route live update-এ পুরো shell
      innerHTML নয় — sidebar/topbar/bottom-nav DOM বেঁচে থাকে
@@ -12178,7 +12208,7 @@ function render(){
   if(sameRoute&&oldShell&&!state.modalTask&&!state.navOpen){
     try{
       const tpl=document.createElement("template");
-      tpl.innerHTML=sprite+html;
+      tpl.innerHTML=html;
       const frag=tpl.content;
       const newShell=frag.querySelector(".shell");
       /* Overlay guard (checker FAIL fix): bell/agent menu/drawer/
@@ -12239,21 +12269,11 @@ function render(){
           if(bellBtn) bellBtn.appendChild(newBell); }
         const stamp=appEl.querySelector("[data-generated-at]");
         if(stamp) stamp.textContent=fmtDate(D.generated_at);
-        /* Avatar sprite sync (bug: region swap-এ নতুন avatar-এর
-           <defs> বসত না, SSE-তে নতুন agent এলে ছবি ফাঁকা)। */
-        /* :scope DocumentFragment-এ match করে না — children খুঁজি। */
-        const spriteOf=root=>[...root.children]
-          .find(c=>c.matches("svg[data-avatar-sprite]"))||null;
-        const oldSp=spriteOf(appEl), newSp=spriteOf(frag);
-        if(oldSp&&newSp){
-          if(oldSp.outerHTML!==newSp.outerHTML) oldSp.replaceWith(newSp); }
-        else if(oldSp) oldSp.remove();
-        else if(newSp) appEl.prepend(newSp);
         regionSwapped=true;
       }
     }catch(e){ regionSwapped=false; }
   }
-  if(!regionSwapped) appEl.innerHTML=sprite+html;
+  if(!regionSwapped) appEl.innerHTML=html;
   /* Layout minimize/drag (Alex 2026-12-06 22:56): saved
      order/minimize paint-এর আগেই synchronous বসে — SSE
      re-render-এ flicker/scroll jump নয়। */

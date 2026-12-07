@@ -19,8 +19,10 @@ assert(!js.includes('d.toLocaleString("en-GB"'),
 // Kanban card avatar = sprite <use>, one <symbol> per unique avatar
 assert(js.includes("function avatarUse") && js.includes("<use href="),
   "card avatar uses sprite");
-assert(js.includes("AVATAR_SPRITE.clear()"), "sprite reset per render");
-assert(js.includes("innerHTML=sprite+html"), "sprite injected in render");
+/* R33: sprite is persistent (outside #app, append-only) instead of
+   being reset and re-injected on every render. */
+assert(js.includes("function flushAvatarSprite") &&
+       !js.includes("AVATAR_SPRITE.clear()"), "persistent sprite");
 
 // identical payload: no re-render, no localStorage write on render path
 // (2026-12-06 realtime round: raw compare replaced by volatile-stripped
