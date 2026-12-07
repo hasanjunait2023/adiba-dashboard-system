@@ -11,8 +11,8 @@ type Task = {
   task_key?: string;
   title?: string;
   status?: string;
-  team?: string;
-  team_name?: string;
+  canonical_team?: string;
+  assignee_team?: string;
   assignee_agent?: string;
   progress_pct?: number;
   updated_at?: string;
@@ -53,6 +53,45 @@ const COLUMNS: { state: string; title: string; match: (t: Task) => boolean }[] =
 
 const CARD_CAP = 50; // per column; badge keeps the true count
 
+// Same as old dashboard.js teamNameOf — payload field is
+// canonical_team/assignee_team (checker C1).
+const teamNameOf = (t: Task) => t.canonical_team || t.assignee_team || "Unassigned team";
+
+// Badge count-truth (checker C2): unfiltered badge = headline_counts
+// aggregate (old boardTotals), cards are the capped payload detail.
+// Filtered badge = shown card count, same as old UI.
+type Agg = Record<string, number | null>;
+function aggregateBadges(payload: Record<string, unknown>): Agg | null {
+  const view = payload.tenant_view != null ? String(payload.tenant_view) : null;
+  const rows = (Array.isArray(payload.headline_counts) ? payload.headline_counts : [])
+    .filter((r) => {
+      const row = (r ?? {}) as Record<string, unknown>;
+      return !view || view === "all" || String(row.tenant_id ?? "") === view;
+    }) as Record<string, unknown>[];
+  const sum = (key: string): number | null => {
+    let total = 0, seen = false;
+    for (const r of rows) {
+      const n = Number(r[key]);
+      if (r[key] != null && Number.isFinite(n)) { total += n; seen = true; }
+    }
+    return seen ? total : null;
+  };
+  if (sum("total_tasks") === null) return null;
+  const waiting = sum("actionable_queue_tasks");
+  const queueAll = sum("queue_tasks");
+  const blocked = sum("blocked_count"), parked = sum("parked_count");
+  return {
+    waiting,
+    awaiting: waiting !== null && queueAll !== null ? queueAll - waiting : null,
+    ready: sum("ready_count"),
+    alarm: sum("alarm_tasks"),
+    running: sum("running_count"),
+    verification: sum("verification_count"),
+    blocked: blocked !== null || parked !== null ? (blocked ?? 0) + (parked ?? 0) : null,
+    done: sum("done_count"),
+  };
+}
+
 function ago(iso?: string): string {
   if (!iso) return "—";
   const ms = Date.now() - new Date(iso).getTime();
@@ -66,6 +105,7 @@ function ago(iso?: string): string {
 
 export function Kanban() {
   const [tasks, setTasks] = useState<Task[] | null>(null);
+  const [agg, setAgg] = useState<Agg | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [team, setTeam] = useState("");
 
@@ -76,6 +116,7 @@ export function Kanban() {
       .then((payload: Record<string, unknown>) => {
         if (cancelled) return;
         setTasks(Array.isArray(payload.tasks) ? (payload.tasks as Task[]) : []);
+        setAgg(aggregateBadges(payload));
       })
       .catch(() => {
         if (!cancelled) setError("Live data unavailable.");
@@ -87,11 +128,11 @@ export function Kanban() {
 
   const teams = useMemo(
     () =>
-      [...new Set((tasks ?? []).map((t) => t.team_name ?? t.team ?? "").filter(Boolean))].sort(),
+      [...new Set((tasks ?? []).map(teamNameOf))].sort(),
     [tasks],
   );
   const shown = useMemo(
-    () => (tasks ?? []).filter((t) => !team || (t.team_name ?? t.team) === team),
+    () => (tasks ?? []).filter((t) => !team || teamNameOf(t) === team),
     [tasks, team],
   );
 
@@ -124,12 +165,13 @@ export function Kanban() {
       <div className="kanban" aria-label="Adiba Kanban columns — scroll left and right for all stages">
         {COLUMNS.map((col) => {
           const items = shown.filter(col.match);
+          const badgeN = !team && agg && agg[col.state] != null ? agg[col.state] : items.length;
           return (
             <section className="kcol" data-state={col.state} key={col.state}>
               <h3>
                 {col.title}{" "}
-                <span className="pill" title={`${items.length} tasks shown`}>
-                  {items.length}
+                <span className="pill" title={!team && agg ? `${badgeN} tasks (board total; cards show the latest updates)` : `${badgeN} tasks shown`}>
+                  {badgeN}
                 </span>
               </h3>
               {items.length === 0 ? (
@@ -139,7 +181,7 @@ export function Kanban() {
                   <article className="kcard" key={t.task_key ?? t.title}>
                     <div className="t">{t.title ?? t.task_key ?? "Task"}</div>
                     <div className="small muted">
-                      {t.assignee_agent ?? t.team_name ?? t.team ?? "—"} · updated{" "}
+                      {t.assignee_agent ?? teamNameOf(t)} · updated{" "}
                       {ago(t.updated_at)}
                     </div>
                     <div className="bar" aria-hidden="true">

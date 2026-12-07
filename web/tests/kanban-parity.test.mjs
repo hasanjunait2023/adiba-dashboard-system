@@ -27,4 +27,8 @@ assert.ok(!home.includes("FALLBACK"), "Home fallback structure must be gone");
 assert.ok(app.includes('"kanban"'), "App must route kanban");
 assert.ok(app.includes("hashchange"), "App must listen to hash routing");
 assert.ok(app.includes("?ui=v1"), "unported routes must link back to old UI");
+for (const token of ["canonical_team", "assignee_team", "headline_counts", "actionable_queue_tasks"]) {
+  assert.ok(kanban.includes(token), `Kanban missing payload field: ${token}`);
+}
+assert.ok(!kanban.includes("team_name"), "Kanban must not read non-payload team_name");
 console.log("kanban-parity: PASS");

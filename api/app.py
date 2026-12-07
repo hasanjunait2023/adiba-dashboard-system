@@ -99,7 +99,13 @@ Endpoint:
   server_time; RLS tenant scope (?tenant= board-এর একই নিয়ম)
 - GET  /api/v1/board           -> (auth) Live Task Board payload (?tenant= একই)
 - GET  /api/v1/board/events    -> (auth) SSE real-time (pg_notify,
-  ?tenant= channel; owner All সব tenant-এর event পায়)
+  ?tenant= channel; owner All সব tenant-এর event পায়; change_log
+  থাকলে id: <seq> + Last-Event-ID replay (cap 500, বেশি gap-এ
+  resync), না থাকলে পুরনো আচরণ হুবহু)
+- GET  /api/v2/tasks           -> (read:own) per-route slice: keyset
+  pagination cursor=(updated_at,id) base64, limit cap 100,
+  ?tenant= board-এর একই নিয়ম; change_log থাকলে ETag +
+  X-Snapshot-Seq (max seq), না থাকলে header ছাড়াই 200
 - GET  /api/v1/brain           -> (brain:read) vault graph payload,
   tenant-scope (ধাপ ৬): agent শুধু নিজের tenants/<slug>/ + shared/
   (adiba-র legacy root-সহ); owner avatar-switcher view অনুযায়ী
@@ -3188,6 +3194,24 @@ def _static_entry(fname):
                 return hit[1], hit[2], hit[3], hit[4]
         with open(path, "rb") as fh:
             body = fh.read()
+        # Phase 5 bundle: serve esbuild-minified variant only when
+        # static-manifest.json source hash matches current source —
+        # stale min can never ship; mismatch/missing -> source body.
+        if fname in ("dashboard.js", "dashboard.css"):
+            try:
+                with open(os.path.join(_HERE, "static-manifest.json"),
+                          encoding="utf-8") as fh:
+                    _man = json.load(fh).get(fname) or {}
+                if (_man.get("source_sha256")
+                        == hashlib.sha256(body).hexdigest()):
+                    with open(os.path.join(_HERE, _man["min_file"]),
+                              "rb") as fh:
+                        _min = fh.read()
+                    if (hashlib.sha256(_min).hexdigest()
+                            == _man.get("min_sha256")):
+                        body = _min
+            except (OSError, ValueError, KeyError):
+                pass
         etag = '"' + hashlib.sha256(body).hexdigest()[:32] + '"'
         # Parallel compress (superfast realtime 2026-12-06):
         # আগে gz9+br9 serial চলত — dashboard.js (747KB) cold
@@ -6668,20 +6692,290 @@ voice_calls.init(db_connect=db_connect,
                  api_tenant=API_TENANT, secret_re=SECRET_RE)
 
 
+# --- Perf Phase 2: /api/v2 slice + SSE delta (change_log) ------------------
+# change_log (parallel lane-এর migration) এখনো apply না হলেও সব পথ
+# graceful: v2 slice ETag/X-Snapshot-Seq ছাড়া 200, SSE পুরনো আচরণ
+# হুবহু (id/replay নেই)। Table থাকলে ধরে নেওয়া আকার: seq (bigint,
+# monotonic), tenant_id (text); বাকি column নামের ওপর নির্ভর নয় —
+# replay row to_jsonb দিয়ে পড়ে legacy tenant:table:op:key payload-ই
+# বানায় (পুরো row client-এ ফাঁস নয়)।
+
+_SSE_REPLAY_CAP = 500
+_change_log_cache = {"at": 0.0, "exists": None}
+_change_log_cache_lock = threading.Lock()
+
+
+def _v2_cursor_encode(updated_at, task_id):
+    """Keyset cursor: base64url(JSON{updated_at,id}) — opaque client-এর
+    কাছে, কিন্তু নিজেরা validate করে তবেই SQL-এ যায়।"""
+    stamp = updated_at.isoformat() \
+        if isinstance(updated_at, datetime.datetime) else str(updated_at)
+    raw = json.dumps({"u": stamp, "i": str(task_id)},
+                     separators=(",", ":")).encode("utf-8")
+    return base64.urlsafe_b64encode(raw).decode("ascii").rstrip("=")
+
+
+def _v2_cursor_decode(raw):
+    """(updated_at datetime, id str) অথবা ValueError (route 400 দেয়)।"""
+    if not raw or len(raw) > 512:
+        raise ValueError("cursor")
+    try:
+        padded = raw + "=" * (-len(raw) % 4)
+        data = json.loads(base64.urlsafe_b64decode(
+            padded.encode("ascii")).decode("utf-8"))
+        stamp = datetime.datetime.fromisoformat(
+            str(data["u"]).replace("Z", "+00:00"))
+        task_id = str(data["i"])
+    except Exception:
+        raise ValueError("cursor") from None
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=datetime.timezone.utc)
+    if not re.fullmatch(
+            r"[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-"
+            r"[0-9a-fA-F]{4}-[0-9a-fA-F]{12}", task_id):
+        raise ValueError("cursor")
+    return stamp, task_id
+
+
+def _change_log_max_seq(cur, view):
+    """change_log-এর max(seq) tenant scope-এ; table/column না থাকলে
+    None (503 নয়)। SAVEPOINT: ভুল query transaction বিষাক্ত করবে না,
+    একই transaction-এর আসল query চলবে। খালি table = 0 (snapshot)।"""
+    try:
+        cur.execute("SAVEPOINT perf2_change_log")
+        cur.execute("SELECT to_regclass('public.change_log')")
+        row = cur.fetchone()
+        if not row or row[0] is None:
+            cur.execute("RELEASE SAVEPOINT perf2_change_log")
+            return None
+        if view == "all":
+            cur.execute("SELECT max(seq) FROM change_log")
+        else:
+            cur.execute("SELECT max(seq) FROM change_log "
+                        "WHERE tenant_id = %s", (view,))
+        value = cur.fetchone()[0]
+        cur.execute("RELEASE SAVEPOINT perf2_change_log")
+        return int(value or 0)
+    except Exception:
+        try:
+            cur.execute("ROLLBACK TO SAVEPOINT perf2_change_log")
+            cur.execute("RELEASE SAVEPOINT perf2_change_log")
+        except Exception:
+            pass
+        return None
+
+
+def _change_log_current_seq(tenant):
+    """Broadcast-এর জন্য tenant-এর বর্তমান max seq, অথবা None।
+    NOTIFY payload-এ seq না থাকলে এই পথ; table না থাকলে negative
+    cache 60s — প্রতি notify-তে DB ছোঁয়া নয়। ব্যর্থতা = None,
+    broadcast কখনো আটকায় না।"""
+    now = time.time()
+    with _change_log_cache_lock:
+        if _change_log_cache["exists"] is False \
+                and now - _change_log_cache["at"] < 60:
+            return None
+    conn = db_connect()
+    if conn is None:
+        return None
+    try:
+        cur = conn.cursor()
+        cur.execute("SET LOCAL statement_timeout = '2s'")
+        _set_tenant_context(cur, tenant, "sse")
+        seq = _change_log_max_seq(cur, tenant)
+        cur.close()
+    except Exception:
+        seq = None
+    finally:
+        _close_db(conn)
+    with _change_log_cache_lock:
+        _change_log_cache.update(at=now, exists=seq is not None)
+    return seq or None
+
+
+def fetch_tasks_v2(principal=None, view=None, limit=DEFAULT_LIMIT,
+                   cursor=None):
+    """GET /api/v2/tasks slice: (payload, headers) অথবা (None, {})
+    DB ব্যর্থ হলে। ভুল cursor-এ ValueError। Ordering updated_at
+    DESC, id DESC; keyset শর্ত (updated_at,id) < cursor — offset-এর
+    মতো গভীর page-এ ধীর নয়, মাঝে insert হলেও page সরে না।
+    Tenant scope: _view_context + RLS + explicit tenant শর্ত
+    (defense-in-depth); owner All-এই শুধু সব tenant।"""
+    principal = principal or OWNER_PRINCIPAL
+    view = view or principal["tenant"]
+    limit = max(1, min(int(limit or DEFAULT_LIMIT), MAX_LIMIT))
+    keyset = _v2_cursor_decode(cursor) if cursor else None
+    conn = db_connect()
+    if conn is None:
+        return None, {}
+    try:
+        cur = conn.cursor()
+        cur.execute("SET LOCAL statement_timeout = '3s'")
+        tenant_ctx, owner_view = _view_context(principal, view)
+        _set_tenant_context(cur, tenant_ctx, principal["actor"],
+                            owner_view=owner_view)
+        # Snapshot seq row query-র আগে: header-এর seq পর্যন্ত অবস্থা
+        # client পেয়েছে বলে ধরা যায়, পরের বদল SSE/replay-তে আসবে।
+        seq = _change_log_max_seq(cur, view)
+        where, params = [], []
+        if view != "all":
+            where.append("t.tenant_id = %s")
+            params.append(view)
+        if keyset:
+            where.append("(t.updated_at, t.id) < (%s, %s::uuid)")
+            params.extend(keyset)
+        cur.execute(
+            "SELECT t.id::text AS id, t.tenant_id, t.task_key, "
+            "t.title, t.status, t.assignee_team, t.assignee_agent, "
+            "t.team_id, t.device, t.gate, t.priority, "
+            "t.progress_pct, l.list_key, s.space_key, "
+            "t.created_at, t.updated_at, t.completed_at, "
+            "t.blocked_at FROM tasks t "
+            "LEFT JOIN lists l ON l.id = t.list_id "
+            "AND l.tenant_id = t.tenant_id "
+            "LEFT JOIN spaces s ON s.id = l.space_id "
+            "AND s.tenant_id = t.tenant_id "
+            + ("WHERE " + " AND ".join(where) + " " if where else "")
+            + "ORDER BY t.updated_at DESC, t.id DESC LIMIT %s",
+            tuple(params) + (limit + 1,))
+        cols = [d[0] for d in cur.description]
+        rows = [dict(zip(cols, row)) for row in cur.fetchall()]
+        cur.close()
+    except Exception as exc:
+        sys.stderr.write(
+            f"fetch_tasks_v2 ব্যর্থ: {type(exc).__name__}\n")
+        return None, {}
+    finally:
+        _close_db(conn)
+    items = rows[:limit]
+    next_cursor = None
+    if len(rows) > limit and items:
+        next_cursor = _v2_cursor_encode(items[-1]["updated_at"],
+                                        items[-1]["id"])
+    payload = {"items": items, "next_cursor": next_cursor,
+               "limit": limit, "snapshot_seq": seq,
+               "tenant_view": view}
+    headers = {}
+    if seq is not None:
+        # ETag page-নির্দিষ্ট: একই seq হলেও অন্য cursor/limit/view
+        # অন্য ETag — ভুল 304 নয়।
+        page_key = hashlib.sha1(
+            f"{view}|{limit}|{cursor or ''}".encode()).hexdigest()[:12]
+        headers = {"ETag": f'W/"v2tasks-{seq}-{page_key}"',
+                   "X-Snapshot-Seq": str(seq)}
+    return payload, headers
+
+
+def _change_log_payload(row, view):
+    """change_log row (dict) -> legacy tenant:table:op:key payload।
+    Column নামের একাধিক সম্ভাব্য রূপ; অজানা হলে নিরাপদ default।
+    Colon/newline ছাঁটা — payload কাঠামো ভাঙা/জাল event নয়।"""
+    def pick(*names):
+        for name in names:
+            value = row.get(name)
+            if value not in (None, ""):
+                return re.sub(r"[:\r\n]", "_", str(value))[:200]
+        return ""
+    tenant = pick("tenant_id") or (view if view != "all" else "")
+    # 0110 schema: entity/op/entity_key; বাকিগুলো ভবিষ্যৎ রূপের জন্য।
+    table = pick("entity", "table_name", "entity_table", "table",
+                 "source_table") or "change_log"
+    op = (pick("op", "operation", "action") or "UPDATE").upper()
+    if op not in ("INSERT", "UPDATE", "DELETE"):
+        op = "UPDATE"
+    key = pick("entity_key", "key", "task_key", "row_key",
+               "entity_id")
+    return f"{tenant}:{table}:{op}:{key}"
+
+
+def _sse_replay(principal, view, last_event_id):
+    """Last-Event-ID replay: (items[(seq,payload)], max_seq, resync)।
+    change_log/DB না থাকলে ([], None, False) — পুরনো আচরণ হুবহু।
+    Gap cap-এর বেশি (>500) বা last_id max-এর এগিয়ে (DB reset)
+    হলে resync=True: client পুরো refetch করবে, অর্ধেক replay নয়।
+    Tenant filter explicit + RLS context দুটোই।"""
+    principal = principal or OWNER_PRINCIPAL
+    view = view or principal["tenant"]
+    conn = db_connect()
+    if conn is None:
+        return [], None, False
+    try:
+        cur = conn.cursor()
+        cur.execute("SET LOCAL statement_timeout = '3s'")
+        tenant_ctx, owner_view = _view_context(principal, view)
+        _set_tenant_context(cur, tenant_ctx, principal["actor"],
+                            owner_view=owner_view)
+        max_seq = _change_log_max_seq(cur, view)
+        if max_seq is None or last_event_id is None:
+            cur.close()
+            return [], max_seq, False
+        if last_event_id > max_seq:
+            cur.close()
+            return [], max_seq, True
+        if view == "all":
+            cur.execute(
+                "SELECT seq, to_jsonb(c) FROM change_log c "
+                "WHERE seq > %s ORDER BY seq ASC LIMIT %s",
+                (last_event_id, _SSE_REPLAY_CAP + 1))
+        else:
+            cur.execute(
+                "SELECT seq, to_jsonb(c) FROM change_log c "
+                "WHERE seq > %s AND tenant_id = %s "
+                "ORDER BY seq ASC LIMIT %s",
+                (last_event_id, view, _SSE_REPLAY_CAP + 1))
+        rows = cur.fetchall()
+        cur.close()
+    except Exception as exc:
+        sys.stderr.write(
+            f"sse_replay ব্যর্থ: {type(exc).__name__}\n")
+        return [], None, False
+    finally:
+        _close_db(conn)
+    if len(rows) > _SSE_REPLAY_CAP:
+        return [], max_seq, True
+    items = []
+    for seq, row in rows:
+        if isinstance(row, str):
+            try:
+                row = json.loads(row)
+            except ValueError:
+                row = {}
+        items.append((int(seq),
+                      _change_log_payload(row or {}, view)))
+    return items, max_seq, False
+
+
+def _sse_parse_seq(payload):
+    """NOTIFY payload tenant:table:op:key[:seq] -> (seq|None, payload)।
+    Seq থাকলে ছেঁটে legacy ৪-অংশের payload-ই client পায়।"""
+    parts = payload.split(":")
+    if len(parts) == 5 and parts[4].isdigit() \
+            and parts[2].upper() in ("INSERT", "UPDATE", "DELETE"):
+        return int(parts[4]), ":".join(parts[:4])
+    return None, payload
+
+
 # --- Real-time: PG NOTIFY -> SSE ---------------------------------------------
 _SSE_CLIENTS = []
 _SSE_LOCK = threading.Lock()
 _SSE_MAX_CLIENTS = 20
 
 
-def _sse_broadcast(payload, tenant):
+def _sse_broadcast(payload, tenant, seq=None):
     # একই tenant-এর client; owner All client ('all') সব পায় (ধাপ ৪)।
+    # Perf Phase 2: queue item (seq|None, payload)। Seq-এর পথ তিনটা:
+    # caller সরাসরি, NOTIFY payload-এর ৫ম অংশ, নইলে change_log
+    # max(seq) lookup (table না থাকলে None = পুরনো আচরণ হুবহু)।
+    if seq is None:
+        seq, payload = _sse_parse_seq(payload)
+    if seq is None and ":resync:" not in payload:
+        seq = _change_log_current_seq(tenant)
     with _SSE_LOCK:
         clients = [c for c in _SSE_CLIENTS
                    if c["tenant"] in (tenant, "all")]
     for c in clients:
         try:
-            c["q"].put_nowait(payload)
+            c["q"].put_nowait((seq, payload))
         except queue.Full:
             # Event চুপচাপ হারানো নয় (tick audit 2026-12-06):
             # queue খালি করে resync marker — client refetch করলেই
@@ -6692,7 +6986,7 @@ def _sse_broadcast(payload, tenant):
             except queue.Empty:
                 pass
             try:
-                c["q"].put_nowait(f"{tenant}:resync:UPDATE:")
+                c["q"].put_nowait((seq, f"{tenant}:resync:UPDATE:"))
             except queue.Full:
                 pass
 
@@ -6943,7 +7237,13 @@ class Handler(BaseHTTPRequestHandler):
             body = variants["raw"]
         # ETag/304 (perf Phase 1, F9): GET/HEAD JSON-এ If-None-Match
         # মিললে body পাঠানোই নয়। Auth/no-store অপরিবর্তিত।
-        etag = variants.get("etag")
+        # Caller নিজে ETag দিলে (Phase 2 v2 seq-ETag) সেটাই জেতে,
+        # Phase 1 hash-ETag overwrite নয়; ETag=None মানে caller
+        # ETag চায় না (change_log নেই) — তখনও hash-ETag নয়।
+        caller_etag = "ETag" in extra
+        if extra.get("ETag") is None:
+            extra.pop("ETag", None)
+        etag = None if caller_etag else variants.get("etag")
         if etag and status == 200 and self.command in ("GET", "HEAD"):
             variant_etag = etag[:-1] + (
                 '-br"' if encoding == "br" else
@@ -7677,6 +7977,55 @@ class Handler(BaseHTTPRequestHandler):
             if self._reject_owner_param(principal, parsed):
                 return
             self._serve_sse(principal, view)
+            return
+
+        if path == "/api/v2/tasks":
+            # Perf Phase 2 per-route slice: board payload-এর বদলে
+            # শুধু tasks, keyset page। Auth/tenant নিয়ম board-এরই।
+            principal = self._require_scope("read:own")
+            if principal is None:
+                return
+            view = self._tenant_view(principal, parsed.query)
+            if view is None:
+                return
+            if self._reject_owner_param(principal, parsed):
+                return
+            cursor = (parse_qs(parsed.query).get("cursor")
+                      or [None])[0]
+            try:
+                payload, headers = fetch_tasks_v2(
+                    principal, view, parse_limit(parsed.query),
+                    cursor)
+            except ValueError:
+                self._send_json(400, {"error": "cursor ঠিক নয়"})
+                return
+            if payload is None:
+                self._send_json(503, {"error": "db unavailable"})
+                return
+            etag = headers.get("ETag")
+            if etag:
+                inm = self.headers.get("If-None-Match") or ""
+                candidates = [t.strip().removeprefix("W/")
+                              for t in inm.split(",")]
+                if "*" in candidates \
+                        or etag.removeprefix("W/") in candidates:
+                    self.send_response(304)
+                    self.send_header("ETag", etag)
+                    self.send_header("X-Snapshot-Seq",
+                                     headers["X-Snapshot-Seq"])
+                    self.send_header("Cache-Control", "no-store")
+                    self.send_header("Content-Length", "0")
+                    self.send_header("X-Content-Type-Options",
+                                     "nosniff")
+                    self.end_headers()
+                    self._note_response(0, "identity")
+                    self._record_route_metric(304, 0, "identity")
+                    return
+            # ETag key সবসময়: change_log না থাকলে None =
+            # _send_json-এর Phase 1 hash-ETag-ও suppress।
+            send_headers = dict(headers)
+            send_headers.setdefault("ETag", None)
+            self._send_json(200, payload, extra=send_headers)
             return
 
         if path == "/api/v1/brain":
@@ -9151,15 +9500,65 @@ class Handler(BaseHTTPRequestHandler):
             self.end_headers()
             self.wfile.write(b"retry: 3000\n\n")
             self.wfile.flush()
+            # Perf Phase 2 delta: Last-Event-ID এলে change_log থেকে
+            # replay (tenant filter, cap 500); gap বেশি/DB reset হলে
+            # resync data event (বিদ্যমান convention — frontend
+            # refetch করে)। change_log না থাকলে কিছুই নয়, পুরনো
+            # আচরণ হুবহু। Client আগেই registered, তাই replay চলার
+            # সময়ের live event queue-তে জমে — replay-র seq পর্যন্ত
+            # duplicate নিচে ছাঁটা হয়।
+            last_raw = (self.headers.get("Last-Event-ID")
+                        or "").strip()
+            last_id = int(last_raw) if last_raw.isdigit() else None
+            try:
+                replay, max_seq, resync = _sse_replay(
+                    principal, client["tenant"], last_id)
+            except Exception:
+                replay, max_seq, resync = [], None, False
+            sent_upto = 0
+            if resync:
+                data = json.dumps(
+                    {"event": f"{client['tenant']}:resync:UPDATE:",
+                     "seq": max_seq,
+                     "at": datetime.datetime.now(
+                         datetime.timezone.utc).isoformat()})
+                self.wfile.write(
+                    f"id: {max_seq}\ndata: {data}\n\n".encode("utf-8"))
+                sent_upto = max_seq or 0
+            elif replay:
+                for seq, payload in replay:
+                    data = json.dumps(
+                        {"event": payload, "seq": seq,
+                         "at": datetime.datetime.now(
+                             datetime.timezone.utc).isoformat()})
+                    self.wfile.write(
+                        f"id: {seq}\ndata: {data}\n\n".encode("utf-8"))
+                sent_upto = max_seq or replay[-1][0]
+            elif last_id is None and max_seq:
+                # Id-only block: browser lastEventId মনে রাখে, event
+                # dispatch হয় না — পরের reconnect-এ replay সম্ভব।
+                self.wfile.write(f"id: {max_seq}\n\n".encode("utf-8"))
+                sent_upto = max_seq
+            self.wfile.flush()
             while True:
                 if not self._sse_still_authorized(principal):
                     break
                 try:
-                    payload = q.get(timeout=15)
-                    data = json.dumps({"event": payload,
-                                       "at": datetime.datetime.now(
-                                           datetime.timezone.utc).isoformat()})
-                    self.wfile.write(f"data: {data}\n\n".encode("utf-8"))
+                    item = q.get(timeout=15)
+                    seq, payload = item if isinstance(item, tuple) \
+                        else (None, item)
+                    if seq and seq <= sent_upto:
+                        continue  # replay-তেই পাঠানো হয়েছে
+                    event = {"event": payload,
+                             "at": datetime.datetime.now(
+                                 datetime.timezone.utc).isoformat()}
+                    if seq:
+                        event["seq"] = seq
+                        sent_upto = seq
+                    data = json.dumps(event)
+                    prefix = f"id: {seq}\n" if seq else ""
+                    self.wfile.write(
+                        f"{prefix}data: {data}\n\n".encode("utf-8"))
                 except queue.Empty:
                     # Named ping (2026-12-06 live-fix): comment heartbeat
                     # JS দেখতে পায় না, তাই silently-dead stream (CF/

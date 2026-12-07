@@ -532,6 +532,16 @@ MIGRATIONS = [
     # আসল analysis_done/total, NULL=UNKNOWN।
     ("0109", "mentor_stage_analysis",
      HERE / "0109_mentor_stage_analysis.sql"),
+    # 0110 perf phase2 change_log outbox (Alex 2026-12-07 15:37;
+    # board perf-phase2-20261207): append-only outbox + tasks
+    # capture trigger + pg_notify('chg', seq)।
+    ("0110", "change_log_outbox",
+     HERE / "0110_change_log_outbox.sql"),
+    # 0111 perf phase2 indexes + rollup (board
+    # perf-phase2-20261207): tenant-leading keyset index,
+    # partial open index, task_counts_daily rollup + RLS।
+    ("0111", "perf_indexes_rollup",
+     HERE / "0111_perf_indexes_rollup.sql"),
 ]
 
 
