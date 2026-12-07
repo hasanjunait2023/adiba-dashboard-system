@@ -47,6 +47,11 @@ class SliceMapTest(unittest.TestCase):
             "agents": {"teams", "tasks"},
             "projects": {"spaces", "tasks", "engines",
                          "mentor_gates", "decision_requests"},
+            "devices": {"device_metrics", "tasks"},
+            "finance": {"journal_agg", "journal_recent",
+                        "journal_by_mentor"},
+            "risk": {"risk_configs", "approvals", "engines",
+                     "tasks", "counts"},
         }
         for route, keys in needs.items():
             self.assertTrue(keys <= set(app.DASH_SLICES[route]),

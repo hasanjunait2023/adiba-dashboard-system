@@ -25,6 +25,8 @@ GREEN_UNIT=adiba-backend-api-green; GREEN_PORT=8092
 SETTLE_SECONDS="${BLUEGREEN_SETTLE_SECONDS:-7}"
 LOCK_FILE="${BLUEGREEN_LOCK_FILE:-/run/lock/adiba-bluegreen-deploy.lock}"
 LOCK_WAIT="${BLUEGREEN_LOCK_WAIT:-300}"
+APP_DIR="${ADIBA_BACKEND_DIR:-/opt/adiba-backend}"
+SERVICE_USER="${ADIBA_SERVICE_USER:-adiba_api}"
 
 health_once() {  # $1=port — একবার deep health
   curl -sf -m 2 "http://127.0.0.1:$1/api/v1/health?deep=1" \
@@ -108,6 +110,58 @@ restart_gate() {  # $1=unit $2=port $3=label — restart + পুরো gate + s
   echo "gate pass: $3 (port $2)"
 }
 
+perm_gate() {  # restart-এর আগে permission gate (2026-12-07 green crash-loop)
+  # Deploy copy2/rsync source mode বসালে 660 file / 770 dir হয়, adiba_api
+  # app.py পড়তে / api/-তে chdir করতে পারে না — green crash-loop, blue-ও
+  # পরের restart-এ ভাঙত। তাই যেকোনো restart-এর আগে: dirs 755, files
+  # 644 (exec হলে 755), sensitive-নামের file 600 — তারপর service user
+  # দিয়ে আসল read/traverse যাচাই। Fail = restart নয়, serving অক্ষত।
+  if [ ! -d "$APP_DIR" ]; then
+    if [ -n "${ADIBA_BACKEND_DIR:-}" ]; then
+      echo "PERM FAIL: APP_DIR নেই: $APP_DIR" >&2; return 1
+    fi
+    echo "perm gate skip: $APP_DIR নেই (dev machine?)"
+    return 0
+  fi
+  find "$APP_DIR" -path '*/node_modules' -prune -o -type d \
+    -exec chmod 755 {} + 2>/dev/null || true
+  find "$APP_DIR" -path '*/node_modules' -prune -o -regextype posix-extended -type f \
+    \( -iregex '.*(key|secret|token|password|credential).*\.(conf|env|ini|txt|json|yaml|yml)' \
+       -o -iname '*.env' -o -iname '*.env.*' \) \
+    -exec chmod 600 {} + 2>/dev/null || true
+  find "$APP_DIR" -path '*/node_modules' -prune -o -regextype posix-extended -type f \
+    ! -iregex '.*(key|secret|token|password|credential).*\.(conf|env|ini|txt|json|yaml|yml)' \
+    ! -iname '*.env' ! -iname '*.env.*' -perm /111 \
+    -exec chmod 755 {} + 2>/dev/null || true
+  find "$APP_DIR" -path '*/node_modules' -prune -o -regextype posix-extended -type f \
+    ! -iregex '.*(key|secret|token|password|credential).*\.(conf|env|ini|txt|json|yaml|yml)' \
+    ! -iname '*.env' ! -iname '*.env.*' ! -perm /111 \
+    -exec chmod 644 {} + 2>/dev/null || true
+  # যাচাই: mode bit নয়, service user-এর আসল access (user থাকলে)।
+  local f
+  for f in "$APP_DIR" "$APP_DIR/api" "$APP_DIR/api/app.py" \
+           "$APP_DIR/api/dashboard.js" "$APP_DIR/api/dashboard.css"; do
+    [ -e "$f" ] || continue
+    if id "$SERVICE_USER" >/dev/null 2>&1 && command -v runuser >/dev/null; then
+      if [ -d "$f" ]; then
+        runuser -u "$SERVICE_USER" -- sh -c 'test -r "$1" && test -x "$1"' _ "$f" \
+          || { echo "PERM FAIL: $SERVICE_USER traverse পারে না: $f" >&2; return 1; }
+      else
+        runuser -u "$SERVICE_USER" -- test -r "$f" \
+          || { echo "PERM FAIL: $SERVICE_USER পড়তে পারে না: $f" >&2; return 1; }
+      fi
+    else
+      local mode
+      mode="$(stat -c '%a' "$f")"
+      case "$mode" in
+        755|644) ;;
+        *) echo "PERM FAIL: $f mode $mode (755/644 চাই)" >&2; return 1 ;;
+      esac
+    fi
+  done
+  echo "perm gate pass: dirs 755, files 644/755, sensitive 600 ($APP_DIR)"
+}
+
 acquire_lock() {
   exec 9>"$LOCK_FILE"
   if ! flock -w "$LOCK_WAIT" 9; then
@@ -136,6 +190,7 @@ container_gate() {  # container primary (cutover 2026-12-06): code deploy-এ
 
 deploy() {
   acquire_lock
+  perm_gate || { echo "ABORT: perm gate fail — কোনো restart নয়" >&2; exit 1; }
   local blue_ok=0 green_ok=0
   health_once "$BLUE_PORT" && blue_ok=1 || true
   health_once "$GREEN_PORT" && green_ok=1 || true
@@ -195,6 +250,7 @@ case "${1:-deploy}" in
   deploy) deploy ;;
   restart-one)  # $2=green|blue — শুধু একটা, অন্যটা সুস্থ থাকলেই (rollback মেরামত)
     acquire_lock
+    perm_gate || { echo "ABORT: perm gate fail — restart নয়" >&2; exit 1; }
     case "${2:-}" in
       green) unit=$GREEN_UNIT; port=$GREEN_PORT; other=$BLUE_PORT ;;
       blue)  unit=$BLUE_UNIT;  port=$BLUE_PORT;  other=$GREEN_PORT ;;
@@ -205,6 +261,10 @@ case "${1:-deploy}" in
       exit 1
     fi
     restart_gate "$unit" "$port" "$2"
+    ;;
+  perm-check)  # শুধু permission normalize + service-user যাচাই, restart নয়
+    acquire_lock
+    perm_gate
     ;;
   warm)  # শুধু এক port-এর health+warm (standby restart-পর প্রমাণ/মেরামত)
     health_gate "${2:?ব্যবহার: $0 warm <port>}"

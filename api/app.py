@@ -2770,6 +2770,11 @@ DASH_SLICES = {
     "projects": ("spaces", "lists", "tasks", "mentors",
                  "mentor_gates", "engines", "teams",
                  "decision_requests", "counts"),
+    "devices": ("device_metrics", "tasks", "counts"),
+    "finance": ("journal_agg", "journal_recent",
+                "journal_by_mentor", "counts"),
+    "risk": ("risk_configs", "approvals", "engines", "tasks",
+             "counts"),
 }
 # Hub (cross_tasks/tenant_overview/agent_cards) শুধু এই slice-এ;
 # বাকি slice-এ hub query-ই চলে না (CPU + byte দুটোই বাঁচে)।

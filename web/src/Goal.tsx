@@ -64,7 +64,7 @@ export function Goal() {
   const now = new Date(), cur = (now.getFullYear() - 2026) * 12 + now.getMonth() - 11;
   return <main className="main">
     <h1>Goal — $500K / 6 months</h1>
-    <p className="muted">{periodLabel} · operate from here: plan, dispatch, and watch the Founder's Office work toward the target. This is a measure, not a promise — real progress comes from the journal. Tenant view: <span className="pill">{tenantView()}</span></p>
+    <p className="muted">{periodLabel} · operate from here: plan, dispatch, and watch the Founder's Office work toward the target. This is a measure, not a promise — real progress comes from the journal. Owner view (data not tenant-scoped): <span className="pill">owner view · {tenantView()}</span></p>
     {error && !data && <div className="card" role="alert">The goal plan could not be loaded ({error}). Showing the honest target only — no plan data is invented. <a href="/?ui=v1#/goal">Open in current dashboard</a></div>}
     {!data && !error && <p className="muted">Loading the goal plan…</p>}
     <section className="card" aria-label="Goal target">

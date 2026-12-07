@@ -7,13 +7,13 @@ Auto-extracted from code at main HEAD. Rule: a route switches old->new only when
 - `#/agents` | old: api/dashboard.js | new: web/src/Agents.tsx | e2e: web/tests/projects-agents-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, tenant switch/hub send stay old UI)
 - `#/alerts` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/blockers` | old: api/dashboard.js | new: - | e2e: - | todo
-- `#/brain` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/brain` | old: api/dashboard.js | new: web/src/Brain.tsx | e2e: web/tests/final-routes-parity.test.mjs | ported (visual/data diff fixture checker; read-only slice)
 - `#/chain` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/chats` | old: api/dashboard.js | new: web/src/Chats.tsx | e2e: web/tests/timeline-chats-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, send/voice/mark-read stay old UI)
 - `#/timeline` | old: api/dashboard.js | new: web/src/Timeline.tsx | e2e: web/tests/timeline-chats-parity.test.mjs | ported (visual/data diff pending checker; rows capped 200 most recent, total stated)
 - `#/decisions` | old: api/dashboard.js | new: web/src/Decisions.tsx | e2e: web/tests/decisions-taskflow-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, verdict submit stays old UI)
-- `#/devices` | old: api/dashboard.js | new: - | e2e: - | todo
-- `#/finance` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/devices` | old: api/dashboard.js | new: web/src/Devices.tsx | e2e: web/tests/final-routes-parity.test.mjs | ported (visual/data diff fixture checker; read-only slice)
+- `#/finance` | old: api/dashboard.js | new: web/src/Finance.tsx | e2e: web/tests/final-routes-parity.test.mjs | ported (visual/data diff fixture checker; read-only slice)
 - `#/goal` | old: api/dashboard.js | new: web/src/Goal.tsx | e2e: web/tests/rest-routes-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, dispatch/discuss stay old UI)
 - `#/home` | old: api/dashboard.js | new: web/src/Home.tsx (shell web/src/App.tsx, tokens web/src/tokens.css) | e2e: web/tests/home-parity.test.mjs | ported (visual diff pending checker; ?ui=v2 serve route live in app.py, no hardcoded fallback)
 - `#/kanban` | old: api/dashboard.js | new: web/src/Kanban.tsx | e2e: web/tests/kanban-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, drag/detail/filters beyond team stay old UI)
@@ -23,7 +23,7 @@ Auto-extracted from code at main HEAD. Rule: a route switches old->new only when
 - `#/office` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/project` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/projects` | old: api/dashboard.js | new: web/src/Projects.tsx | e2e: web/tests/projects-agents-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, quick-dispatch/next-steps/detail stay old UI)
-- `#/risk` | old: api/dashboard.js | new: - | e2e: - | todo
+- `#/risk` | old: api/dashboard.js | new: web/src/Risk.tsx | e2e: web/tests/final-routes-parity.test.mjs | ported (visual/data diff fixture checker; read-only slice)
 - `#/search` | old: api/dashboard.js | new: - | e2e: - | todo
 - `#/task-flow` | old: api/dashboard.js + api/chunk-task-flow.js | new: web/src/TaskFlow.tsx | e2e: web/tests/decisions-taskflow-parity.test.mjs | ported (visual/data diff pending checker; read-only slice, pan/zoom canvas stays old UI)
 - `#/team` | old: api/dashboard.js | new: web/src/Agents.tsx | e2e: web/tests/projects-agents-parity.test.mjs | ported (visual/data diff pending checker; queue alarm parity, aggregate stats pending)
@@ -52,7 +52,7 @@ Auto-extracted from code at main HEAD. Rule: a route switches old->new only when
 - `/api/v1/background-jobs` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/board` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/board/events` | old: api/app.py | new: - | e2e: - | todo
-- `/api/v1/brain` | old: api/app.py | new: - | e2e: - | todo
+- `/api/v1/brain` | old: api/app.py | new: web/src/Brain.tsx | e2e: web/tests/final-routes-parity.test.mjs | ported (read-only GET, tenant param)
 - `/api/v1/brain/brief` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/brain/diff` | old: api/app.py | new: - | e2e: - | todo
 - `/api/v1/brain/inbox` | old: api/app.py | new: - | e2e: - | todo

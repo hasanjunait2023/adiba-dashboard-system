@@ -7,7 +7,12 @@ PASS=0; FAIL=0
 
 setup() {
   TMP="$(mktemp -d)"; STUB="$TMP/bin"; STATE="$TMP/state"
-  mkdir -p "$STUB" "$STATE"
+  mkdir -p "$STUB" "$STATE" "$TMP/app/api"
+  chmod 755 "$TMP" "$TMP/app" "$TMP/app/api"
+  echo 'x=1' > "$TMP/app/api/app.py"
+  echo 'var x=1;' > "$TMP/app/api/dashboard.js"
+  echo ':root{}' > "$TMP/app/api/dashboard.css"
+  chmod 644 "$TMP/app/api/app.py" "$TMP/app/api/dashboard.js" "$TMP/app/api/dashboard.css"
   export STUB_STATE="$STATE"
   echo ok > "$STATE/health_8090"; echo ok > "$STATE/health_8092"
   echo ok > "$STATE/health_8094"
@@ -93,6 +98,7 @@ EOF
 
 run_deploy() {  # অতিরিক্ত env caller export করে
   PATH="$STUB:$PATH" FIRST_ROOT_LOG="$TMP/first-root.jsonl" \
+    ADIBA_BACKEND_DIR="$TMP/app" \
     BLUEGREEN_LOCK_FILE="$TMP/deploy.lock" BLUEGREEN_LOCK_WAIT="${LOCK_WAIT:-5}" \
     BLUEGREEN_SETTLE_SECONDS=7 bash "$SCRIPT" deploy > "$TMP/out" 2>&1
   echo $?
@@ -163,6 +169,7 @@ check "public 503 → exit 1" $?
 # ১০. restart-one: অন্য instance down হলে refuse
 setup; echo fail > "$STATE/health_8090"
 PATH="$STUB:$PATH" FIRST_ROOT_LOG="$TMP/first-root.jsonl" \
+  ADIBA_BACKEND_DIR="$TMP/app" \
   BLUEGREEN_LOCK_FILE="$TMP/deploy.lock" BLUEGREEN_SETTLE_SECONDS=7 \
   bash "$SCRIPT" restart-one green > "$TMP/out" 2>&1; rc=$?
 [ "$rc" -ne 0 ] && absent "systemctl restart"
@@ -179,6 +186,30 @@ setup; echo gzip > "$STATE/encoding_8092"; rc=$(run_deploy)
 [ "$rc" -eq 3 ] && ! grep -qx "systemctl restart adiba-backend-api" "$STATE/log" \
   && grep -q "encoding gzip, expected br" "$TMP/out"
 check "green gzip encoding → blue অক্ষত, exit 3" $?
+
+# ১৩. perm gate: 770 dir / 660 file deploy-এর আগে 755/644, sensitive 600
+setup
+chmod 770 "$TMP/app" "$TMP/app/api"
+chmod 660 "$TMP/app/api/app.py" "$TMP/app/api/dashboard.js" "$TMP/app/api/dashboard.css"
+mkdir -p "$TMP/app/deploy"; chmod 770 "$TMP/app/deploy"
+echo placeholder > "$TMP/app/deploy/voice-key.conf"; chmod 644 "$TMP/app/deploy/voice-key.conf"
+rc=$(run_deploy)
+[ "$rc" -eq 0 ] \
+  && [ "$(stat -c '%a' "$TMP/app/api")" = 755 ] \
+  && [ "$(stat -c '%a' "$TMP/app/api/app.py")" = 644 ] \
+  && [ "$(stat -c '%a' "$TMP/app/deploy/voice-key.conf")" = 600 ] \
+  && grep -q "perm gate pass" "$TMP/out"
+check "perm gate 770/660 -> 755/644, sensitive 600, deploy exit 0" $?
+
+# ১৪. perm-check subcommand: restart ছাড়াই normalize
+setup
+chmod 770 "$TMP/app/api"; chmod 660 "$TMP/app/api/app.py"
+PATH="$STUB:$PATH" ADIBA_BACKEND_DIR="$TMP/app" \
+  BLUEGREEN_LOCK_FILE="$TMP/deploy.lock" \
+  bash "$SCRIPT" perm-check > "$TMP/out" 2>&1; rc=$?
+[ "$rc" -eq 0 ] && [ "$(stat -c '%a' "$TMP/app/api/app.py")" = 644 ] \
+  && absent "systemctl restart"
+check "perm-check normalize, restart শূন্য" $?
 
 echo "---"
 echo "PASS=$PASS FAIL=$FAIL"

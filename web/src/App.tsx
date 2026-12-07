@@ -13,14 +13,18 @@ import { Trading } from "./Trading";
 import { Org } from "./Org";
 import { NextMoves } from "./NextMoves";
 import { VoiceCalls } from "./VoiceCalls";
+import { Brain } from "./Brain";
+import { Devices } from "./Devices";
+import { Finance } from "./Finance";
+import { Risk } from "./Risk";
 
 // App shell: sidebar + main. Feature flag ?ui=v2 selects this stack
 // (served by api/app.py); default remains the existing dashboard.js
 // until parity rows verify. Hash routing mirrors old routes: #/ home,
 // #/kanban kanban; unported routes link back to the old UI (flag off).
-const NAV = ["Home", "Kanban", "Timeline", "Chats", "Task Flow", "Projects", "Decisions", "Agents", "Team", "KPI", "Goal", "Trading", "Org", "Next Moves", "Voice Calls", "Brain"];
+const NAV = ["Home", "Kanban", "Timeline", "Chats", "Task Flow", "Projects", "Decisions", "Agents", "Team", "KPI", "Goal", "Trading", "Org", "Next Moves", "Voice Calls", "Brain", "Devices", "Finance", "Risk"];
 const NAV_KEY: Record<string, string> = { "Task Flow": "task-flow", "Next Moves": "next-moves", "Voice Calls": "voice-calls" };
-const PORTED = new Set(["home", "kanban", "timeline", "chats", "decisions", "task-flow", "projects", "agents", "team", "kpi", "goal", "trading", "org", "next-moves", "voice-calls"]);
+const PORTED = new Set(["home", "kanban", "timeline", "chats", "decisions", "task-flow", "projects", "agents", "team", "kpi", "goal", "trading", "org", "next-moves", "voice-calls", "brain", "devices", "finance", "risk"]);
 
 function routeFromHash(): string {
   const raw = window.location.hash.replace(/^#\/?/, "").split("/")[0];
@@ -64,7 +68,10 @@ export function App() {
         : route === "kpi" ? <Kpi /> : route === "goal" ? <Goal />
         : route === "trading" ? <Trading /> : route === "org" ? <Org />
         : route === "next-moves" ? <NextMoves />
-        : route === "voice-calls" ? <VoiceCalls /> : <Home />}
+        : route === "voice-calls" ? <VoiceCalls />
+        : route === "brain" ? <Brain /> : route === "devices" ? <Devices />
+        : route === "finance" ? <Finance /> : route === "risk" ? <Risk />
+        : <Home />}
     </div>
   );
 }
