@@ -5541,17 +5541,50 @@ async function densityPushToServer(v){
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({key:"kanban_density",value:v})});
     if(!r.ok) throw new Error("density sync "+r.status);
+    invalidatePreferencesCache();
     if(densityPending()===v) densitySetPending(null);
   }catch(e){ /* pending থাকে — পরের sync/online-এ আবার চেষ্টা */ } }
-// Concurrent preference readers consume the same parsed snapshot.
-let preferenceRead=null;
-function readPreferences(){
-  if(!preferenceRead){
-    preferenceRead=fetch("/api/v1/preferences").then(response=>{
+/* Sara load fix (2026-12-07): preferences shared cache — একটাই
+   in-flight fetch সব reader ভাগ করে, তার উপর TTL cache।
+   Non-force reader (loadData-র ৯টা sync, staggered হলেও) 20s
+   TTL-তে একটাই fetch; force (SSE ui_preferences/online) 3s
+   min-gap-এর মধ্যে cache পায় + trailing re-sync schedule হয়,
+   তাই event storm-এও preferences <=~0.33/s আর আসল বদল
+   হারায় না। ETag: data একই থাকলে server 304, body parse নয়।
+   নিজের POST সফল হলে cache invalidate (stale মানে revert নয়)। */
+let preferenceRead=null, preferenceCache=null;
+let preferenceCacheAt=0, preferenceEtag=null, prefResyncTimer=null;
+const PREF_CACHE_TTL_MS=20000, PREF_FORCE_MIN_GAP_MS=3000;
+function invalidatePreferencesCache(){
+  preferenceCache=null; preferenceCacheAt=0; preferenceEtag=null; }
+function schedulePrefResync(wait){
+  if(prefResyncTimer) return;
+  prefResyncTimer=setTimeout(()=>{ prefResyncTimer=null;
+    densitySyncFromServer(true); kanbanModeSyncFromServer(true);
+    overviewPanelSyncFromServer(true);
+    themeSync.sync(true); themeModeSync.sync(true);
+    chatPanelSync.sync(true); restModeSync.sync(true);
+    sidePanelWidthSync.sync(true);
+    overviewPanelWidthSync.sync(true); },Math.max(1,wait)); }
+function readPreferences(force){
+  if(preferenceRead) return preferenceRead;
+  const age=Date.now()-preferenceCacheAt;
+  const ttl=force?PREF_FORCE_MIN_GAP_MS:PREF_CACHE_TTL_MS;
+  if(preferenceCache&&age<ttl){
+    if(force) schedulePrefResync(ttl-age);
+    return Promise.resolve(preferenceCache); }
+  const opts=preferenceEtag&&preferenceCache
+    ?{headers:{"If-None-Match":preferenceEtag}}:{};
+  preferenceRead=fetch("/api/v1/preferences",opts)
+    .then(async response=>{
+      if(response.status===304&&preferenceCache){
+        preferenceCacheAt=Date.now(); return preferenceCache; }
       if(!response.ok) throw new Error("preferences "+response.status);
-      return response.json();
+      try{ preferenceEtag=response.headers.get("ETag"); }catch(e){}
+      const data=await response.json();
+      preferenceCache=data; preferenceCacheAt=Date.now();
+      return data;
     }).finally(()=>{ preferenceRead=null; });
-  }
   return preferenceRead;
 }
 async function densitySyncFromServer(force){
@@ -5559,7 +5592,7 @@ async function densitySyncFromServer(force){
   if(!force&&Date.now()-densitySyncState.lastSyncAt<20000) return;
   densitySyncState.syncing=true;
   try{
-    const j=await readPreferences();
+    const j=await readPreferences(force);
     const server=j&&j.items?j.items.kanban_density:null;
     const pending=densityPending();
     if(pending){
@@ -5609,6 +5642,7 @@ async function kanbanModePushToServer(v){
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({key:"kanban_mode",value:v})});
     if(!r.ok) throw new Error("kanban mode sync "+r.status);
+    invalidatePreferencesCache();
     if(kanbanModePending()===v) kanbanModeSetPending(null);
   }catch(e){ /* pending থাকে — পরের sync/online-এ আবার চেষ্টা */ } }
 async function kanbanModeSyncFromServer(force){
@@ -5616,7 +5650,7 @@ async function kanbanModeSyncFromServer(force){
   if(!force&&Date.now()-kanbanModeSyncState.lastSyncAt<20000) return;
   kanbanModeSyncState.syncing=true;
   try{
-    const j=await readPreferences();
+    const j=await readPreferences(force);
     const server=j&&j.items?j.items.kanban_mode:null;
     const pending=kanbanModePending();
     if(pending){
@@ -5679,6 +5713,7 @@ async function overviewPanelPushToServer(v){
       headers:{"Content-Type":"application/json"},
       body:JSON.stringify({key:"overview_panel",value:v})});
     if(!r.ok) throw new Error("overview panel sync "+r.status);
+    invalidatePreferencesCache();
     if(overviewPanelPending()===v) overviewPanelSetPending(null);
   }catch(e){ /* pending থাকে — পরের sync/online-এ আবার চেষ্টা */ } }
 async function overviewPanelSyncFromServer(force){
@@ -5686,7 +5721,7 @@ async function overviewPanelSyncFromServer(force){
   if(!force&&Date.now()-overviewPanelSyncState.lastSyncAt<20000) return;
   overviewPanelSyncState.syncing=true;
   try{
-    const j=await readPreferences();
+    const j=await readPreferences(force);
     const server=j&&j.items?j.items.overview_panel:null;
     const pending=overviewPanelPending();
     if(pending){
@@ -5736,6 +5771,7 @@ function makePrefSync(cfg){
           headers:{"Content-Type":"application/json"},
           body:JSON.stringify({key:cfg.key,value:v})});
         if(!r.ok) throw new Error(cfg.key+" sync "+r.status);
+        invalidatePreferencesCache();
         if(pending()===v) setPending(null);
       }catch(e){ /* pending থাকে — পরের sync/online-এ retry */ } },
     /* User নিজে বাছলে: সঙ্গে সঙ্গে apply (caller করে) + push;
@@ -5746,7 +5782,7 @@ function makePrefSync(cfg){
       if(!force&&Date.now()-st.lastSyncAt<20000) return;
       st.syncing=true;
       try{
-        const j=await readPreferences();
+        const j=await readPreferences(force);
         const server=j&&j.items?j.items[cfg.key]:null;
         const pend=pending();
         if(pend){
@@ -12676,7 +12712,9 @@ function payloadSignature(payload,tenant){
   }catch(e){ return null; }
 }
 let refetchFirstAt=0, lastLoadAt=0;
-const REFETCH_MAX_WAIT_MS=1000, WATCHDOG_MS=20000, WATCHDOG_STALE_MS=30000;
+const REFETCH_MAX_WAIT_MS=1000, REFETCH_MIN_GAP_MS=3000,
+  WATCHDOG_MS=20000, WATCHDOG_STALE_MS=30000;
+let lastRefetchAt=0;
 const CONN_GRACE_MS=20000;
 let connGraceTimer=null, connRetryTimer=null, connBackoffMs=2000;
 function connBadge(){
@@ -12965,17 +13003,24 @@ function refreshPageLoader(){
   else if(pg==="evidence") loadPerformance(true);
   else if(pg==="brain") loadBrain();
 }
+/* Sara load fix (2026-12-07): SSE refetch min-gap 3s trailing
+   coalesce। Baseline dashboard 0.91/s x 624KB — event storm-এ
+   প্রতি ~1s পুরো payload। এখন দুই refetch-এর মাঝে কমপক্ষে
+   REFETCH_MIN_GAP_MS; gap-এর মধ্যে যত event-ই আসুক একটাই
+   trailing refetch gap শেষে হবেই (coalesce, হারায় না)।
+   Idle-র পর প্রথম event আগের মতোই 350ms debounce/max-wait। */
+function refetchWaitMs(now,firstAt,lastAt){
+  const debounce=Math.max(0,Math.min(350,
+    REFETCH_MAX_WAIT_MS-(now-firstAt)));
+  const gap=lastAt?Math.max(0,REFETCH_MIN_GAP_MS-(now-lastAt)):0;
+  return Math.max(debounce,gap); }
 function scheduleRefetch(){
-  /* Real-time tick (Alex 2026-12-06): 350ms debounce, কিন্তু
-     max-wait cap — continuous event এলে আগের clearTimeout refetch
-     অনন্ত পিছিয়ে দিত (starvation), এখন প্রথম event থেকে সর্বোচ্চ
-     REFETCH_MAX_WAIT_MS-এ refetch হবেই। */
   const now=Date.now();
   if(!refetchFirstAt) refetchFirstAt=now;
-  const wait=Math.max(0,Math.min(350,
-    REFETCH_MAX_WAIT_MS-(now-refetchFirstAt)));
+  const wait=refetchWaitMs(now,refetchFirstAt,lastRefetchAt);
   clearTimeout(refetchTimer);
-  refetchTimer=setTimeout(()=>{ refetchFirstAt=0; loadData();
+  refetchTimer=setTimeout(()=>{ refetchFirstAt=0;
+    lastRefetchAt=Date.now(); loadData();
     refreshPageLoader(); },wait);
 }
 /* Perf chg hub: change_log delta apply — tasks row patch করে

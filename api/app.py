@@ -7338,7 +7338,8 @@ class Handler(BaseHTTPRequestHandler):
                 self.send_header(key, value)
         self.end_headers()
 
-    def _send_json(self, status, payload, extra=None):
+    def _send_json(self, status, payload, extra=None,
+                   cache="no-store"):
         started = getattr(self, "_metric_started", None)
         # Compact + ensure_ascii=False: Bengali \uXXXX escape-এ payload
         # প্রায় দ্বিগুণ হতো; UTF-8-তে সরাসরি অনেক ছোট।
@@ -7347,10 +7348,11 @@ class Handler(BaseHTTPRequestHandler):
             payload, want_br=accepts_br,
             want_gzip=not accepts_br and self._accepts_gzip())
         self._send_json_variants(status, variants, extra,
-                                 started=started)
+                                 started=started, cache=cache)
 
     def _send_json_variants(self, status, variants, extra=None,
-                            started=None, cache_hit=None):
+                            started=None, cache_hit=None,
+                            cache="no-store"):
         if started is None:
             started = getattr(self, "_metric_started", None)
         extra = dict(extra or {})
@@ -7403,7 +7405,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._note_response(0, "identity", cache_hit=cache_hit)
                 self._headers(304, "application/json; charset=utf-8",
                               0, {"ETag": variant_etag,
-                                  "Vary": "Accept-Encoding"})
+                                  "Vary": "Accept-Encoding"},
+                              cache=cache)
                 if started is not None:
                     self._record_route_metric(304, 0, "identity")
                 return
@@ -7423,7 +7426,7 @@ class Handler(BaseHTTPRequestHandler):
                 timing += f", cache;desc={'hit' if cache_hit else 'miss'}"
             extra.setdefault("Server-Timing", timing)
         self._headers(status, "application/json; charset=utf-8",
-                      len(body), extra)
+                      len(body), extra, cache=cache)
         if self.command != "HEAD":
             try:
                 self.wfile.write(body)
@@ -7438,7 +7441,7 @@ class Handler(BaseHTTPRequestHandler):
                 content_encoding=encoding)
 
     def _send_cached_json(self, path, principal, view, builder,
-                          extra=None):
+                          extra=None, cache="no-store"):
         """Dashboard/board payload micro-cache দিয়ে (key-তে
         principal kind+tenant+view — tenant isolation অটুট)।
         Builder None দিলে আগের মতোই 503।"""
@@ -7449,7 +7452,7 @@ class Handler(BaseHTTPRequestHandler):
             self._send_json(503, {"error": "db unavailable"})
             return
         self._send_json_variants(200, variants, extra,
-                                 cache_hit=cache_hit)
+                                 cache_hit=cache_hit, cache=cache)
 
     def _record_route_metric(self, status, response_bytes,
                               content_encoding):
@@ -7896,7 +7899,8 @@ class Handler(BaseHTTPRequestHandler):
                     headers["Set-Cookie"] = renewal
             self._send_cached_json(
                 path, principal, view,
-                lambda: fetch_dashboard(principal, view), headers)
+                lambda: fetch_dashboard(principal, view), headers,
+                cache="private, no-cache")
             return
 
         if path == "/api/v1/goal":
@@ -8044,7 +8048,10 @@ class Handler(BaseHTTPRequestHandler):
             if payload is None:
                 self._send_json(503, {"error": "db unavailable"})
                 return
-            self._send_json(200, payload)
+            # Sara load fix: ETag 304 + private, no-cache
+            # (dashboard-এর একই নিয়ম; অন্য JSON no-store-ই থাকে)।
+            self._send_json(200, payload,
+                            cache="private, no-cache")
             return
 
         if path == "/api/v1/kpi":
