@@ -1700,7 +1700,7 @@ DASH_QUERIES.update({
         # মিশতে/row duplicate হতে পারত (hourly_completed-এ ছিল)।
         "LEFT JOIN teams tm ON tm.team_key = t.team_id "
         "AND tm.tenant_id = t.tenant_id "
-        "WHERE t.created_at > now() - interval '24 hours' "
+        "WHERE t.created_at > now() - interval '6 hours' "
         "ORDER BY t.created_at DESC LIMIT 5000",
     # Home "Completed by hour" (Boss 2026-12-05 23:31): শেষ 24 ঘণ্টায়
     # সম্পন্ন task — completed_at trigger-বসানো সত্যিকারের timestamp
@@ -1715,8 +1715,18 @@ DASH_QUERIES.update({
         "LEFT JOIN teams tm ON tm.team_key = t.team_id "
         "AND tm.tenant_id = t.tenant_id "
         "WHERE t.status = 'সম্পন্ন' AND t.completed_at IS NOT NULL "
-        "AND t.completed_at > now() - interval '24 hours' "
+        "AND t.completed_at > now() - interval '6 hours' "
         "ORDER BY t.completed_at DESC LIMIT 5000",
+    # Payload trim (2026-12-07): hourly detail list শুধু শেষ 6h
+    # (Home card-এর display window); 24h মোট এই aggregate থেকে —
+    # আগের 24h detail list-ই payload-এর বড় অংশ ছিল।
+    "hourly_totals":
+        "SELECT (SELECT count(*) FROM tasks "
+        "WHERE created_at > now() - interval '24 hours')::int "
+        "AS new24, (SELECT count(*) FROM tasks "
+        "WHERE status = 'সম্পন্ন' AND completed_at IS NOT NULL "
+        "AND completed_at > now() - interval '24 hours')::int "
+        "AS done24",
     # Indexing audit Slice A (2026-12-06): cap-proof aggregate।
     # hourly list detail-এর জন্য (cap 5000, live 1168/24h);
     # সংখ্যার সত্য এই aggregate — tenant+Dhaka-hour bucket।
@@ -2735,6 +2745,45 @@ DASH_QUERIES.update({
         "task_key, decision_request_key, reason, created_at "
         "FROM automation_events ORDER BY created_at DESC, event_key LIMIT 50",
 })
+
+# Route slice (payload trim 2026-12-07): ?slice=<name> দিলে শুধু
+# ওই route-এর query চলবে + hub শুধু দরকারি slice-এ। Default
+# (slice নেই/full) আগের পুরো payload — parity অপরিবর্তিত।
+# React route-গুলো slice ব্যবহার করে; পুরনো UI full-ই নেয়।
+DASH_SLICES = {
+    "core": ("spaces", "lists", "tasks", "headline_counts",
+             "attention_truth", "counts"),
+    "home": ("spaces", "lists", "tasks", "headline_counts",
+             "attention_truth", "attention_tasks", "hourly_new_tasks",
+             "hourly_completed_tasks", "hourly_totals",
+             "hourly_task_counts", "daily_task_counts", "mentors",
+             "mentor_gates", "mentor_resource_ledger", "teams",
+             "counts"),
+    "kanban": ("spaces", "lists", "tasks", "teams", "counts"),
+    "timeline": ("tasks", "counts"),
+    "decisions": ("decision_requests", "decision_responses",
+                  "headline_counts", "counts"),
+    "chats": ("chat_threads", "chat_messages", "agent_presence",
+              "counts"),
+    "agents": ("teams", "agent_presence", "counts"),
+    "projects": ("spaces", "lists", "tasks", "mentors",
+                 "mentor_gates", "engines", "teams", "counts"),
+}
+# Hub (cross_tasks/tenant_overview/agent_cards) শুধু এই slice-এ;
+# বাকি slice-এ hub query-ই চলে না (CPU + byte দুটোই বাঁচে)।
+DASH_HUB_SLICES = frozenset({"home", "agents"})
+
+
+def _strip_null_rows(payload):
+    """Slice payload-এ row-র None field বাদ — wire byte কমে,
+    React optional-chaining-এ undefined == অনুপস্থিত। Full
+    payload অপরিবর্তিত (পুরনো UI-র null-নির্ভর পথ নিরাপদ)।"""
+    for key, val in list(payload.items()):
+        if isinstance(val, list):
+            payload[key] = [
+                {k: v for k, v in row.items() if v is not None}
+                if isinstance(row, dict) else row for row in val]
+    return payload
 
 # App release manifest (interconnected finalization 2026-12-05):
 # একটাই publish জায়গা — /opt/adiba-backend/app/ (app-version.json +
@@ -3888,16 +3937,22 @@ def deploy_hashes():
     return value
 
 
-def fetch_dashboard(principal=None, view=None):
+def fetch_dashboard(principal=None, view=None, slice_name=None):
     principal = principal or OWNER_PRINCIPAL
     # Superfast (2026-12-06): dash query / hub / tenant তালিকা —
     # তিনটাই স্বাধীন, sequential অপেক্ষা নয়। Hub শুধু owner-এর
     # (agent-এ _attach_hub_payload আগের মতো খালি list বসায়)।
+    queries = DASH_QUERIES
+    want_hub = slice_name is None or slice_name in DASH_HUB_SLICES
+    if slice_name is not None:
+        queries = {k: DASH_QUERIES[k]
+                   for k in DASH_SLICES[slice_name]
+                   if k in DASH_QUERIES}
     with concurrent.futures.ThreadPoolExecutor(max_workers=3) as pool:
-        payload_f = pool.submit(_run_queries, DASH_QUERIES,
+        payload_f = pool.submit(_run_queries, queries,
                                 principal, view)
         hub_f = pool.submit(fetch_hub_payload) \
-            if principal["kind"] == "owner" else None
+            if principal["kind"] == "owner" and want_hub else None
         tenants_f = pool.submit(fetch_tenants) \
             if principal["kind"] == "owner" else None
         payload = payload_f.result()
@@ -3907,11 +3962,15 @@ def fetch_dashboard(principal=None, view=None):
         return None
     _attach_tenant_meta(payload, principal, view, tenants=tenants)
     if principal["kind"] == "owner":
-        if hub is None:
-            return None  # অর্ধেক hub নয়, আগের মতোই 503
-        payload.update(hub)
-    elif not _attach_hub_payload(payload, principal):
+        if want_hub:
+            if hub is None:
+                return None  # অর্ধেক hub নয়, আগের মতোই 503
+            payload.update(hub)
+    elif want_hub and not _attach_hub_payload(payload, principal):
         return None
+    if slice_name is not None:
+        payload["slice"] = slice_name
+        return _strip_null_rows(payload)
     payload["host"] = host_metrics()
     payload["deploy"] = deploy_hashes()
     # Flow metrics + evidence registry + operations health (Alex
@@ -7936,6 +7995,14 @@ class Handler(BaseHTTPRequestHandler):
             view = self._tenant_view(principal, parsed.query)
             if view is None:
                 return
+            slice_name = (parse_qs(parsed.query).get("slice")
+                          or [None])[0]
+            if slice_name == "full":
+                slice_name = None
+            if slice_name is not None \
+                    and slice_name not in DASH_SLICES:
+                self._send_json(400, {"error": "unknown slice"})
+                return
             headers = {}
             if principal.get("kind") == "owner":
                 renewal = session_renewal_cookie(
@@ -7943,8 +8010,10 @@ class Handler(BaseHTTPRequestHandler):
                 if renewal:
                     headers["Set-Cookie"] = renewal
             self._send_cached_json(
-                path, principal, view,
-                lambda: fetch_dashboard(principal, view), headers,
+                path + "?slice=" + (slice_name or "full"),
+                principal, view,
+                lambda: fetch_dashboard(principal, view,
+                                        slice_name), headers,
                 cache="private, no-cache")
             return
 

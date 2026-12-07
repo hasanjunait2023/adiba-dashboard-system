@@ -53,7 +53,7 @@ export function Decisions() {
 
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/v1/dashboard", { credentials: "same-origin" })
+    fetch("/api/v1/dashboard?slice=decisions", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((payload: Record<string, unknown>) => {
         if (cancelled) return;

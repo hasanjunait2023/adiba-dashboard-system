@@ -34,7 +34,7 @@ export function Projects() {
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
-    fetch("/api/v1/dashboard", { credentials: "same-origin" })
+    fetch("/api/v1/dashboard?slice=projects", { credentials: "same-origin" })
       .then((r) => (r.ok ? r.json() : Promise.reject(new Error(String(r.status)))))
       .then((j: Payload) => { if (!cancelled) setData(j); })
       .catch((e: Error) => { if (!cancelled) setError(e.message); });

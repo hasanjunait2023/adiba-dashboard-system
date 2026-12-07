@@ -3814,7 +3814,8 @@ function hourlyNewTasks(D, now, hours){
   const exact=Array.isArray(D.hourly_new_tasks);
   const source=exact?D.hourly_new_tasks:(D.tasks||[]);
   const r=hourlyBuckets(source,"created_at",now,hours);
-  return {buckets:r.buckets,total24:r.total24,exact:exact};
+  const tot=Array.isArray(D.hourly_totals)&&D.hourly_totals[0];
+  return {buckets:r.buckets,total24:tot?num(tot.new24):r.total24,exact:exact};
 }
 /* Completed by hour (Boss Alex, 2026-12-05 23:31): New tasks by
    hour-এর পাশে — প্রতি ঘণ্টায় কোন কাজ সম্পন্ন হলো। completed_at
@@ -3827,7 +3828,8 @@ function hourlyCompletedTasks(D, now, hours){
   const source=exact?D.hourly_completed_tasks
     :(D.tasks||[]).filter(t=>t.status==="সম্পন্ন"&&t.completed_at);
   const r=hourlyBuckets(source,"completed_at",now,hours);
-  return {buckets:r.buckets,total24:r.total24,exact:exact};
+  const tot=Array.isArray(D.hourly_totals)&&D.hourly_totals[0];
+  return {buckets:r.buckets,total24:tot?num(tot.done24):r.total24,exact:exact};
 }
 function hourlyDurationHtml(t, now){
   if(typeof stopwatchHtml==="function"){
