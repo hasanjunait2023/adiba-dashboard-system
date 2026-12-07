@@ -52,7 +52,9 @@ animation-delay:calc(var(--lp-i,0)*35ms)}
 @media(prefers-reduced-motion:reduce){.skel{animation:none}
 body.lp-enter .lp-in{animation:none}}
 </style>
-<link rel="stylesheet" href="/dashboard.css" fetchpriority="high">
+<link rel="stylesheet" href="/dashboard-critical.css" fetchpriority="high">
+<link rel="preload" href="/dashboard.css" as="style" fetchpriority="low">
+<meta name="asset-dashboard-css" content="/dashboard.css">
 <!-- Perf (2026-12-06 superfast): voice-call.css এখানে নয় —
      শুধু call overlay-র style, render-blocking করা যাবে না।
      dashboard.js init() async inject করে (CSP script-src

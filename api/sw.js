@@ -7,7 +7,7 @@ const CACHE = "adiba-shell-v9";
    offline/cold launch-এ shell সম্পূর্ণ। Versioned (?v=hash)
    dashboard.js/css runtime cache-first-এ আলাদা করে জমে;
    precache-এর unversioned copy offline fallback (ignoreSearch)। */
-const SHELL = ["/", "/dashboard.css", "/dashboard.js",
+const SHELL = ["/", "/dashboard-critical.css", "/dashboard.css", "/dashboard.js",
   "/voice-call.css", "/voice-call.js", "/loading-polish.js",
   "/Geist-Variable.woff2", "/GeistMono-Variable.woff2",
   "/manifest.webmanifest", "/icon-192.png", "/icon-512.png",

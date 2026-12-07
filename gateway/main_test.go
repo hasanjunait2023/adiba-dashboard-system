@@ -16,7 +16,7 @@ func testServer(t *testing.T) *server {
 				w.WriteHeader(http.StatusUnauthorized)
 				return
 			}
-			w.Write([]byte(`{"status":"ok"}`))
+			w.Write([]byte(`{"kind":"agent","tenant":"adiba"}`))
 			return
 		}
 		w.Header().Set("X-Backend", "python")
@@ -65,7 +65,7 @@ func TestPublishAuthAndReplay(t *testing.T) {
 		t.Fatalf("publish: %d %s", rec.Code, rec.Body)
 	}
 	// replay from Last-Event-ID 0
-	ch, replay, ok := s.hub.subscribe(0)
+	ch, replay, ok := s.hub.subscribe(0, "all")
 	if !ok || len(replay) != 1 || replay[0].data != "hello" {
 		t.Fatalf("replay: ok=%v n=%d", ok, len(replay))
 	}
@@ -83,15 +83,38 @@ func TestSSEUnauthenticated(t *testing.T) {
 
 func TestSlowClientDropped(t *testing.T) {
 	h := newHub(10)
-	ch, _, ok := h.subscribe(0)
+	ch, _, ok := h.subscribe(0, "all")
 	if !ok {
 		t.Fatal("subscribe")
 	}
 	for i := 0; i < 200; i++ {
-		h.publish("x")
+		h.publish("", "x")
 	}
 	if h.dropped.Load() != 1 {
 		t.Fatalf("dropped=%d", h.dropped.Load())
 	}
 	_ = ch
+}
+
+func TestHubTenantIsolation(t *testing.T) {
+	h := newHub(10)
+	chA, _, _ := h.subscribe(0, "adiba")
+	chB, _, _ := h.subscribe(0, "sara")
+	chAll, _, _ := h.subscribe(0, "all")
+	h.publish("adiba", "delta-a")
+	h.publish("sara", "delta-s")
+	if got := (<-chA).data; got != "delta-a" {
+		t.Fatalf("adiba client: %s", got)
+	}
+	if got := (<-chB).data; got != "delta-s" {
+		t.Fatalf("sara client: %s", got)
+	}
+	if (<-chAll).data != "delta-a" || (<-chAll).data != "delta-s" {
+		t.Fatal("owner all client must get both")
+	}
+	// replay-ও tenant-filtered
+	_, replay, _ := h.subscribe(0, "sara")
+	if len(replay) != 1 || replay[0].data != "delta-s" {
+		t.Fatalf("sara replay: %d", len(replay))
+	}
 }

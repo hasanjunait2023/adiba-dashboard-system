@@ -542,6 +542,9 @@ MIGRATIONS = [
     # partial open index, task_counts_daily rollup + RLS।
     ("0111", "perf_indexes_rollup",
      HERE / "0111_perf_indexes_rollup.sql"),
+    # 0112 perf chg hub: last_status_at trigger + backfill।
+    ("0112", "last_status_at_trigger",
+     HERE / "0112_last_status_at_trigger.sql"),
 ]
 
 

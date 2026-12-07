@@ -55,13 +55,14 @@ func loadConfig() config {
 // --- SSE hub: coalescing is the publisher's job; hub keeps a replay ring ---
 
 type event struct {
-	id   int64
-	data string
+	id     int64
+	tenant string // "" = সব client (legacy publish)
+	data   string
 }
 
 type hub struct {
 	mu      sync.Mutex
-	clients map[chan event]struct{}
+	clients map[chan event]string // chan -> tenant ("all" = owner)
 	ring    []event
 	nextID  int64
 	max     int
@@ -69,19 +70,22 @@ type hub struct {
 }
 
 func newHub(max int) *hub {
-	return &hub{clients: map[chan event]struct{}{}, max: max}
+	return &hub{clients: map[chan event]string{}, max: max}
 }
 
-func (h *hub) publish(data string) int64 {
+func (h *hub) publish(tenant, data string) int64 {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	h.nextID++
-	ev := event{id: h.nextID, data: data}
+	ev := event{id: h.nextID, tenant: tenant, data: data}
 	h.ring = append(h.ring, ev)
 	if len(h.ring) > 1024 {
 		h.ring = h.ring[len(h.ring)-1024:]
 	}
-	for ch := range h.clients {
+	for ch, ct := range h.clients {
+		if ev.tenant != "" && ct != "all" && ct != ev.tenant {
+			continue // অন্য tenant-এর delta ফাঁস নয়
+		}
 		select {
 		case ch <- ev:
 		default: // slow client: drop it, it resyncs via Last-Event-ID
@@ -93,17 +97,18 @@ func (h *hub) publish(data string) int64 {
 	return ev.id
 }
 
-func (h *hub) subscribe(lastID int64) (chan event, []event, bool) {
+func (h *hub) subscribe(lastID int64, tenant string) (chan event, []event, bool) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
 	if len(h.clients) >= h.max {
 		return nil, nil, false
 	}
 	ch := make(chan event, 64)
-	h.clients[ch] = struct{}{}
+	h.clients[ch] = tenant
 	var replay []event
 	for _, ev := range h.ring {
-		if ev.id > lastID {
+		if ev.id > lastID &&
+			(ev.tenant == "" || tenant == "all" || ev.tenant == tenant) {
 			replay = append(replay, ev)
 		}
 	}
@@ -199,12 +204,13 @@ func (s *server) health(w http.ResponseWriter, r *http.Request) {
 func (s *server) sse(w http.ResponseWriter, r *http.Request) {
 	// Auth parity: delegate to backend session check before streaming.
 	// Backend returns 401 for unauthenticated /api/v1/session; mirror it.
-	if !s.backendAuthed(r) {
+	tenant, authed := s.backendTenant(r)
+	if !authed {
 		http.Error(w, "unauthorized", http.StatusUnauthorized)
 		return
 	}
 	lastID, _ := strconv.ParseInt(r.Header.Get("Last-Event-ID"), 10, 64)
-	ch, replay, ok := s.hub.subscribe(lastID)
+	ch, replay, ok := s.hub.subscribe(lastID, tenant)
 	if !ok {
 		http.Error(w, "too many clients", http.StatusServiceUnavailable)
 		return
@@ -243,13 +249,13 @@ func (s *server) sse(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
-func (s *server) backendAuthed(r *http.Request) bool {
+func (s *server) backendTenant(r *http.Request) (string, bool) {
 	ctx, cancel := context.WithTimeout(r.Context(), 3*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, "GET",
 		s.cfg.backend+"/api/v1/session", nil)
 	if err != nil {
-		return false
+		return "", false
 	}
 	for _, h := range []string{"Cookie", "Authorization"} {
 		if v := r.Header.Get(h); v != "" {
@@ -258,10 +264,24 @@ func (s *server) backendAuthed(r *http.Request) bool {
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
-		return false
+		return "", false
 	}
 	defer resp.Body.Close()
-	return resp.StatusCode == http.StatusOK
+	if resp.StatusCode != http.StatusOK {
+		return "", false
+	}
+	var sess struct {
+		Kind   string `json:"kind"`
+		Tenant string `json:"tenant"`
+	}
+	json.NewDecoder(resp.Body).Decode(&sess)
+	if sess.Kind == "owner" {
+		return "all", true
+	}
+	if sess.Tenant == "" {
+		return "", false
+	}
+	return sess.Tenant, true
 }
 
 func (s *server) publish(w http.ResponseWriter, r *http.Request) {
@@ -272,13 +292,14 @@ func (s *server) publish(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var body struct {
-		Data string `json:"data"`
+		Tenant string `json:"tenant"`
+		Data   string `json:"data"`
 	}
 	if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1<<20)).Decode(&body); err != nil || body.Data == "" {
 		http.Error(w, "bad request", http.StatusBadRequest)
 		return
 	}
-	id := s.hub.publish(strings.ReplaceAll(body.Data, "\n", " "))
+	id := s.hub.publish(body.Tenant, strings.ReplaceAll(body.Data, "\n", " "))
 	w.Header().Set("Content-Type", "application/json")
 	json.NewEncoder(w).Encode(map[string]any{"id": id, "clients": s.hub.count()})
 }
