@@ -19,7 +19,8 @@ SECRET_PATTERNS = [
 ]
 # Lines that are themselves secret-detection regexes are not secrets.
 REGEX_LINE = re.compile(r"re\.compile|SECRET|pattern|gitleaks", re.I)
-SYNC_DIRS = ["api", "migrations", "deploy", "tests", "worker", "agent-daemon"]
+# web: Phase 4 React source + committed web/dist (served ?ui=v2)
+SYNC_DIRS = ["api", "migrations", "deploy", "tests", "worker", "agent-daemon", "web"]
 BINARY_EXT = {".webp", ".png", ".mp4", ".woff2", ".glb", ".jpg", ".jpeg",
               ".gif", ".ico", ".pdf", ".zip", ".gz", ".db", ".sqlite"}
 
@@ -74,7 +75,7 @@ def sync(source: pathlib.Path, target: pathlib.Path) -> int:
     n = 0
     for d in SYNC_DIRS:
         for p in (source / d).rglob("*"):
-            if not p.is_file() or "__pycache__" in p.parts:
+            if not p.is_file() or "__pycache__" in p.parts or "node_modules" in p.parts:
                 continue
             if p.suffix.lower() in BINARY_EXT:
                 continue  # server assets preserved

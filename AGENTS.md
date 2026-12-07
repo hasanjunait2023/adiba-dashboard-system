@@ -6,6 +6,10 @@
   `dashboard.css`, lazy chunks, `sw.js`, `manifest.webmanifest`) **and**
   backend API (`app.py` and helpers) in one flat folder. This is deliberate:
   `app.py` serves each frontend file from a hardcoded root route.
+- `web/` — Phase 4 React+TS+Vite stack behind the `?ui=v2` flag
+  (default UI stays `api/dashboard.js`). `web/dist` is committed built
+  output, synced by verify_deploy and served by `api/app.py` under
+  `/web-v2/`; rebuild + commit dist with any `web/src` change.
 - `migrations/` — PostgreSQL migrations, numbered, with `_down` pairs.
 - `deploy/` — Docker Compose, Dockerfile, systemd units, monitoring config.
 - `tests/` — backend/dashboard tests. `worker/` — job worker.
