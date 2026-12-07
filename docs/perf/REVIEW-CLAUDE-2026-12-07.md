@@ -1,0 +1,31 @@
+# Cross-check review: dev agent's work vs the plan (2026-12-07)
+
+Reviewed: `ece6292..42a9128` on main (Phase 0 docs, Phase 1 perf, Go gateway
+scaffold, React Home scaffold). Reviewer: Claude (plan author). Method: read
+the docs and diff, ran all JS tests, `py_compile`, `go test`, and
+`tests/e2e/ui_audit.js` (35 routes × 3 viewports, mock payload).
+
+## Fixed in this PR
+| # | Finding | Fix |
+|---|---|---|
+| R1 | **The FE4 Brain crash was not fully fixed.** The `filter` crash is gone, but a new one appeared: `Cannot read properties of undefined (reading 'folder')` (`c.excluded.folder` in the footer). It happened at every viewport. | Normalize `counts.excluded` in `loadBrain` and add an assert to `test_perf_phase1.js`. ui_audit: 0 page errors. |
+| R2 | `tests/test_perf_phase1.js` read files by path relative to cwd, so it **failed when run from the `tests/` folder**. The other tests use `__dirname`. | Resolve paths with `path.join(__dirname,"..")`. |
+| R3 | **The parity matrix left out 13 hash routes and 22 endpoints**: trading, timeline, kpi, org, alignment, reports, audit, problems, next-moves, adiba-kanban, settings, access, evidence, plus next-moves/*, adiba-kanban/*, chat/messages, voice-calls, voice-tools, watcher-config, engines, jobs, mentors, push/test, and access/cross-pairs/*. | Appended to `FEATURE-PARITY.md`. The extractor should also read the `pages` map and every `"/api/v1/..."` literal. |
+
+## Still open (dev agent's queue)
+| # | Item | Evidence / target |
+|---|---|---|
+| O1 | **Navigating between routes still triggers a full render.** The region swap only works for data refresh. | ui_audit desktop: kanban 105ms, home 99ms, timeline 86ms, DOM 7–8.5k nodes. Target: <16ms per update and <1,500 nodes per route. Needs F6 virtualization (kanban, timeline, chain). |
+| O2 | FE14: 4 JS tests fail because the binary assets are missing. | Make the asset checks depend on the manifest, plus a separate server-only test for "assets present". |
+| O3 | **No CI** (no `.github/workflows`). AGENTS.md still says CI exists. | Alex has to grant the workflow scope; then restore gitleaks + py_compile + node --check + tests + ui_audit. |
+| O4 | Web Vitals RUM is `NOT_CHECKED`. | Phase 0.4: add a web-vitals → `/api/v1/metrics/rum` endpoint. No before/after claim is valid until this exists. |
+| O5 | The new React Home is marked `ported`, but its visual diff is pending. | Don't switch routes until the visual and data diffs pass. |
+| O6 | Phase 2 (DB) hasn't started: change_log, rollups, partitioning, tenant-leading indexes. The baseline says the live API p95 is 50–100ms, so the current lag is on the client side. The DB work is preparation for crore-scale data. | Get 10M-row EXPLAIN plans first. |
+| O7 | The gateway binds to `127.0.0.1:8105`, which is good. Auth parity and the pen-test suite haven't been run against the gateway yet. | Must pass before the gateway takes traffic (plan 3.2). |
+
+## Verified OK
+- Phase 0 docs exist. Findings verdicts: 11 CONFIRMED / 5 PARTIAL / 2 REFUTED, with evidence.
+- `go test` for the gateway passes.
+- `py_compile` passes for all of `api/*.py`.
+- JS suite: 88/92 pass. The 4 failures are O2.
+- No trading, Demo, order, or risk code touched. No secrets in the diff.
