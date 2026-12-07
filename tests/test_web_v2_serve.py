@@ -42,6 +42,20 @@ class TestWebV2Serve(unittest.TestCase):
     def test_missing_asset_none(self):
         self.assertIsNone(app.web_v2_file("assets/does-not-exist.js"))
 
+    def test_js_bundle_compressed_and_cached(self):
+        assets = sorted((ROOT / "web" / "dist" / "assets").glob("*.js")) \
+            if (ROOT / "web" / "dist" / "assets").exists() else []
+        if not assets:
+            self.skipTest("web/dist not built in this checkout")
+        import gzip as _gz
+        full = str(assets[0])
+        raw, gz, _br = app._web_v2_entry(full)
+        self.assertIsNotNone(gz, "gzip variant for JS bundle")
+        self.assertLess(len(gz), len(raw) // 2)
+        self.assertEqual(_gz.decompress(gz), raw)
+        again = app._web_v2_entry(full)
+        self.assertIs(again[1], gz, "second call served from cache")
+
     def test_flag_route_in_source_default_unchanged(self):
         src = (ROOT / "api" / "app.py").read_text(encoding="utf-8")
         self.assertIn('get("ui")', src)
