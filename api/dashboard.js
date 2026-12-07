@@ -68,6 +68,8 @@ const state = {
         ?"comfortable":"compact"; }
     catch(e){ return "compact"; } })(),
   doneVisible:{}, /* Done recent-10 expansion, per board/filter/tenant */
+  kcolVisible:{},
+  timelineVisible:0, /* Timeline latest-N paging (perf O1) */ /* Kanban non-done column paging (perf O1), per column/filter */
   /* Kanban mode (Alex 2026-12-06; DB sync 0057): normal large
      canvas is default; interactive is the n8n/Organization-Tree
      zoom-pan board. Synced via /api/v1/preferences like density
@@ -623,10 +625,35 @@ function esc(s){
     {"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
 }
 function num(v){ const n=parseFloat(v); return isNaN(n)?0:n; }
+/* Perf (review loop): toLocale*String(locale,opts) প্রতি call-এ নতুন
+   Intl formatter বানায় (দামি) — Home render-এ ~15ms/render শুধু
+   এতে। Formatter একবার বানিয়ে cache; output হুবহু (একই locale +
+   option, date/time component সবসময় explicit)। */
+const INTL_CACHE=new Map();
+function intlFmt(key,make){
+  let f=INTL_CACHE.get(key);
+  if(!f){ try{ f=make(); }catch(e){ f=null; } INTL_CACHE.set(key,f); }
+  return f;
+}
+const DHAKA_HM=()=>intlFmt("dhaka-hm",()=>new Intl.DateTimeFormat("en-US",
+  {timeZone:"Asia/Dhaka",hour:"numeric",minute:"2-digit"}));
+const DHAKA_H=()=>intlFmt("dhaka-h",()=>new Intl.DateTimeFormat("en-US",
+  {timeZone:"Asia/Dhaka",hour:"numeric"}));
+const DHAKA_DM=()=>intlFmt("dhaka-dm",()=>new Intl.DateTimeFormat("en-GB",
+  {timeZone:"Asia/Dhaka",day:"numeric",month:"short"}));
+const UTC_DM=()=>intlFmt("utc-dm",()=>new Intl.DateTimeFormat("en-GB",
+  {day:"numeric",month:"short",timeZone:"UTC"}));
+function fmtWith(getFmt,ms){
+  const d=new Date(ms), f=getFmt();
+  /* toLocale*String-এর মতোই invalid date-এ "Invalid Date"
+     (Intl.format এখানে throw করে)। */
+  if(!Number.isFinite(d.getTime())) return "Invalid Date";
+  return f?f.format(d):d.toString(); }
 function fmtMoney(v){
   const n=num(v), sign=n<0?"-":"";
-  return sign+"$"+Math.abs(n).toLocaleString("en-US",
-    {minimumFractionDigits:2,maximumFractionDigits:2});
+  const f=intlFmt("money2",()=>new Intl.NumberFormat("en-US",
+    {minimumFractionDigits:2,maximumFractionDigits:2}));
+  return sign+"$"+(f?f.format(Math.abs(n)):Math.abs(n).toFixed(2));
 }
 function fmtBytes(v){
   const n=num(v); if(!n) return "—";
@@ -1259,6 +1286,24 @@ const PARKED_REASONS=[
    note:"opens when the other agent responds"},
   {key:"other",label:"Other parked",
    note:"no recorded reason yet — honest bucket, not guessed"}];
+/* Perf (review loop): parkedReason fallback প্রতিটা parked card-এ
+   পুরো pool scan + প্রতি sibling-এ lowercase করত — O(parked × n),
+   kanban render-এ ~18ms/500 task। এখন pool প্রতি একবার title index;
+   index শুধু চলতি synchronous pass-এ বাঁচে (microtask-এ clear),
+   তাই in-place delta patch-এ কখনো stale হয় না। */
+const normTitle=s=>String(s||"").trim().toLowerCase();
+let sameTitleIdx=null;
+function sameTitleGroup(pool,title){
+  if(!sameTitleIdx||sameTitleIdx.pool!==pool){
+    const map=new Map();
+    for(const o of pool){
+      if(!o) continue;
+      const k=normTitle(o.title);
+      const g=map.get(k); if(g) g.push(o); else map.set(k,[o]); }
+    sameTitleIdx={pool,map};
+    queueMicrotask(()=>{ sameTitleIdx=null; }); }
+  return sameTitleIdx.map.get(normTitle(title))||[];
+}
 function parkedReason(t, pool){
   if(!t||t.status!=="parked") return null;
   const explicit=String(t.parked_reason||t.park_reason||"").toLowerCase();
@@ -1293,9 +1338,7 @@ function parkedReason(t, pool){
   }else{
   const siblings=Array.isArray(pool)?pool
     :(state.data&&state.data.tasks)||[];
-  const norm=s=>String(s||"").trim().toLowerCase();
-  const sameTitle=title?siblings.filter(o=>o&&
-    norm(o.title)===norm(title)):[];
+  const sameTitle=title?sameTitleGroup(siblings,title):[];
   if(sameTitle.some(o=>o.task_key!==key&&
       o.status!=="parked"&&o.status!=="সম্পন্ন")||sameTitle.length>=3)
     return "duplicate";
@@ -1879,7 +1922,7 @@ function projectRunningHtml(sum, now){
       longest?` <span class="small muted">· longest ${stopwatchHtml(longest,now)}</span>`:""}</span>
     <span class="pm-run-stack" role="img"
       aria-label="Working teams: ${esc(r.teams.map(e=>displayTeamName(e.team)).join(", "))}">${
-      shown.map(e=>avatar(displayTeamName(e.team),"pm-run-avatar")).join("")}${
+      shown.map(e=>avatarUse(displayTeamName(e.team),"pm-run-avatar")).join("")}${
       extra?`<span class="pm-run-more" title="${esc(r.teams.slice(4)
         .map(e=>displayTeamName(e.team)).join(", "))}">+${extra}</span>`:""}</span>
     <span class="pm-run-teams small">${r.teams.map(e=>
@@ -2123,7 +2166,7 @@ function runningByTeamHtml(D, now){
           e.currentTitle?`current work ${esc(currentText)}`
             :"no current task"}, ${esc(statsText)}.
           Open Kanban filtered to this team">
-        ${avatar(displayTeamName(e.team),"rbt-avatar")}
+        ${avatarUse(displayTeamName(e.team),"rbt-avatar")}
         <span class="rbt-main"><b class="rbt-name" title="${esc(displayTeamName(e.team))}">${esc(displayTeamName(e.team))}</b>
           <span class="small muted rbt-counts" title="${esc(counts)}">${esc(counts)}</span>
           ${e.stale?`<span class="rbt-stale">${icon("clock")} STALE ${e.stale} · no progress 5m+</span>`:""}
@@ -2212,7 +2255,7 @@ function scheduledHtml(D, now){
           data-run-team="${esc(e.team)}"
           title="${esc(displayTeamName(e.team))}: ${esc(e.tasks.map(t=>t.title).join(", "))}"
           aria-label="${esc(displayTeamName(e.team))} — ${e.tasks.length} scheduled task${e.tasks.length>1?"s":""}. Open Kanban filtered to this team">
-          ${avatar(displayTeamName(e.team),"rbt-avatar")}
+          ${avatarUse(displayTeamName(e.team),"rbt-avatar")}
           <span class="sched-main"><b class="sched-name" title="${esc(displayTeamName(e.team))}">${esc(displayTeamName(e.team))}</b>
           <span class="small muted sched-counts">${e.tasks.length} scheduled</span></span>
         </button>
@@ -3370,7 +3413,21 @@ function projectAggFor(D,spaceKey){
     receiptLess:sum("tasks_receipt_less"),
     mamaWaiting:sum("tasks_mama_waiting")};
 }
+/* Perf (review loop): kpis(D) এক render-এ ~17 বার (shell badge +
+   page section) পুরো task list scan করত। nowMs ছাড়া call একই
+   synchronous pass-এ একই D-র জন্য একবারই হিসাব — microtask-এ
+   memo clear, তাই live data/দিন বদলে কখনো stale নয়। Caller-রা
+   result mutate করে না (audit: কোনো k.x= assignment নেই)। */
+let kpisMemo=null;
 function kpis(D,nowMs){
+  if(nowMs!==undefined||!D) return kpisCompute(D,nowMs);
+  if(kpisMemo&&kpisMemo.D===D) return kpisMemo.v;
+  const v=kpisCompute(D);
+  if(!kpisMemo) queueMicrotask(()=>{ kpisMemo=null; });
+  kpisMemo={D,v};
+  return v;
+}
+function kpisCompute(D,nowMs){
   const tasks=D.tasks||[];
   const by=countBy(tasks,"status");
   /* Ready (is_ready, 0050) is prepared backlog, not queue:
@@ -3523,6 +3580,44 @@ function doneContextKey(board){
   return JSON.stringify(
     ["kanban",state.tenantView,f.project,f.team,f.device,f.gate]);
 }
+/* Perf O1 (review loop 2026-12-07): বড় column (Running 84,
+   Blocked 166 card) পুরোটা render-এ kanban 8.5k DOM node, route
+   বদলে ~100ms। Done column-এর একই pattern: প্রথম KCOL_PAGE_SIZE
+   card (payload order = সর্বশেষ update আগে), তারপর "Show N more";
+   badge সংখ্যা আগের মতোই পুরো total। Expansion per column+filter
+   state-এ থাকে, তাই live re-render-এ খোলা column বন্ধ হয় না। */
+const KCOL_PAGE_SIZE=40;
+function nextKcolVisibleCount(current,total){
+  const shown=Math.max(KCOL_PAGE_SIZE,num(current)||KCOL_PAGE_SIZE);
+  return shown>=num(total)?KCOL_PAGE_SIZE
+    :Math.min(num(total),shown+KCOL_PAGE_SIZE*2);
+}
+function kanbanColumnCardsHtml(col,items,pool){
+  const total=items.length;
+  const context=JSON.stringify([col,doneContextKey("kanban")]);
+  if(total<=KCOL_PAGE_SIZE)
+    return items.map(t=>taskCard(t,pool)).join("");
+  const visible=Math.min(total,Math.max(KCOL_PAGE_SIZE,
+    num(state.kcolVisible[context])||KCOL_PAGE_SIZE));
+  const remaining=total-visible;
+  const nextCount=Math.min(KCOL_PAGE_SIZE*2,remaining);
+  const label=remaining?`Show ${nextCount} more`:"Show less";
+  const detail=remaining?`${remaining} hidden`:`first ${KCOL_PAGE_SIZE} only`;
+  const id=`kcol-cards-${col}`;
+  return `<div class="kcol-cards" id="${id}">${items.slice(0,visible)
+      .map(t=>taskCard(t,pool)).join("")}</div>
+    <div class="done-more kcol-more" data-kcol-total="${total}">
+      <div class="done-more-meta" aria-live="polite">Showing ${visible} of ${total} · latest first</div>
+      <button type="button" class="done-more-btn"
+        data-kcol-more="${esc(col)}" data-kcol-context="${esc(context)}"
+        data-kcol-total="${total}" aria-expanded="${visible>KCOL_PAGE_SIZE}"
+        aria-controls="${id}"
+        aria-label="${label} tasks, ${detail}. Showing ${visible} of ${total}">
+        <span>${label}</span><span class="done-more-older">${detail}</span>
+        ${icon(remaining?"chevronDown":"chevronUp")}
+      </button>
+    </div>`;
+}
 function doneColumnHtml(board,items){
   const sorted=sortDoneTasks(items);
   const total=sorted.length;
@@ -3553,7 +3648,7 @@ function doneColumnHtml(board,items){
     </div>`;
 }
 if(typeof module!=="undefined" && module.exports){
-  module.exports={esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
+  module.exports={fmtWith,intlFmt,pageTimeline,nextTimelineVisible,kanbanColumnCardsHtml,nextKcolVisibleCount,KCOL_PAGE_SIZE,esc,num,fmtMoney,ago,computeAlerts,kpis,donutSVG,
     dailyReportText,mentorIdForSpace,isMentorSpaceKey,spaceKeyForMentorId,mentorDisplayLabel,displaySpaceName,displayTeamName,displayOwnerName,displayChatAgentName,displayChatThreadName,spaceKind,groupedSpaces,countBy,STATUS_META,OPEN_STATUSES,
     isStaleTask,isNoPickupTask,pickupFlag,isSpawnLessTask,spawnFlag,boardTruth,boardTruthCard,decisionAge,fmtAge,attentionQueue,snoozedAttention,
     acknowledgedAttention,
@@ -3687,13 +3782,17 @@ function taskTable(tasks){
       <td data-label="Progress" style="min-width:110px">${bar(t.progress_pct)}<span class="small muted">${t.progress_pct||0}%</span></td>
       <td data-label="Updated" class="small">${ago(t.updated_at)}${stopwatchHtml(t)?`<div>${stopwatchHtml(t)}</div>`:""}</td></tr>`).join("")}</tbody></table></div>`;
 }
+/* Perf (review loop): repeated list avatar inline SVG (~75 node,
+   ৪KB; একই নামের duplicate gradient id) — chain feed 60 event-এ
+   4.7k node। avatarUse: shared <symbol> sprite + <use> (Kanban-এর
+   একই পথ), প্রতি row 3 node। */
 function chainFeed(events, limit){
   const ev=(events||[]).slice(0,limit||30);
   if(!ev.length) return emptyState("No activity yet","Dispatches and handoffs will appear here in real time.");
   const evIcon={dispatch:""+icon("arrow")+"",handoff:""+icon("users")+"",submit:""+icon("send")+"",verify:""+icon("search")+"",report:""+icon("clipboard")+"",
     decision:""+icon("scale")+"",status_change:""+icon("refresh")+""};
   return `<ul class="feed">${ev.map(e=>`<li>
-    <div class="rowflex">${avatar(e.from_actor)}<div>
+    <div class="rowflex">${avatarUse(e.from_actor)}<div>
       <b>${esc(e.from_actor)}</b> ${evIcon[e.event_type]||"•"} <b>${esc(e.to_actor)}</b>
       <span class="pill team">${esc(e.event_type)}</span>
       <div class="small muted">${esc(e.task_key)}${e.note?" · "+esc(e.note):""}</div>
@@ -3847,10 +3946,8 @@ function hourlyDurationHtml(t, now){
   return `<span class="pill device" title="Total time ${basis} until completion">${icon("clock")} Took ${fmtAge(done-from)}</span>`;
 }
 function hourlyLabel(bucket, now){
-  const fmt=ms=>new Date(ms).toLocaleTimeString("en-US",
-    {timeZone:"Asia/Dhaka",hour:"numeric",minute:"2-digit"});
-  const day=ms=>new Date(ms).toLocaleDateString("en-GB",
-    {timeZone:"Asia/Dhaka",day:"numeric",month:"short"});
+  const fmt=ms=>fmtWith(DHAKA_HM,ms);
+  const day=ms=>fmtWith(DHAKA_DM,ms);
   const range=fmt(bucket.start)+"–"+fmt(bucket.end);
   if(bucket.isCurrent) return "This hour · "+range;
   return (day(bucket.start)!==day(now)?day(bucket.start)+" · ":"")+range;
@@ -3864,8 +3961,7 @@ function hourlyNewTasksCard(D, now){
       <a href="#" data-task="${esc(t.task_key)}"><b>${esc(t.title)}</b></a>
       ${tenantBadge(t)}
       <span class="small muted" title="${esc(displayTeamName(teamNameOf(t)))}">${esc(displayTeamName(teamNameOf(t)))} ·
-        ${new Date(t.created_at).toLocaleTimeString("en-US",
-          {timeZone:"Asia/Dhaka",hour:"numeric",minute:"2-digit"})}</span>
+        ${fmtWith(DHAKA_HM,Date.parse(t.created_at))}</span>
       ${statusPill(t.status)} ${stopwatchHtml(t,now)}</li>`).join("");
     return `<div class="hourly-row">
       <div class="hourly-head"><span class="hourly-label">${esc(hourlyLabel(b,now))}</span>
@@ -3892,8 +3988,7 @@ function hourlyCompletedCard(D, now){
       <a href="#" data-task="${esc(t.task_key)}"><b>${esc(t.title)}</b></a>
       ${tenantBadge(t)}
       <span class="small muted" title="${esc(displayTeamName(teamNameOf(t)))}">${esc(displayTeamName(teamNameOf(t)))} ·
-        ${new Date(t.completed_at).toLocaleTimeString("en-US",
-          {timeZone:"Asia/Dhaka",hour:"numeric",minute:"2-digit"})}</span>
+        ${fmtWith(DHAKA_HM,Date.parse(t.completed_at))}</span>
       ${hourlyDurationHtml(t,now)}</li>`).join("");
     return `<div class="hourly-row">
       <div class="hourly-head"><span class="hourly-label">${esc(hourlyLabel(b,now))}</span>
@@ -4685,10 +4780,8 @@ function hourlyPeakHtml(D, now){
   now=now||Date.now();
   const {buckets,peak,total24,new24,source,exact}=
     hourlyPeakData(D,now);
-  const hourFmt=ms=>new Date(ms).toLocaleTimeString("en-US",
-    {timeZone:"Asia/Dhaka",hour:"numeric"});
-  const dayFmt=ms=>new Date(ms).toLocaleDateString("en-GB",
-    {timeZone:"Asia/Dhaka",day:"numeric",month:"short"});
+  const hourFmt=ms=>fmtWith(DHAKA_H,ms);
+  const dayFmt=ms=>fmtWith(DHAKA_DM,ms);
   const label=b=>(dayFmt(b.start)!==dayFmt(now)
     ?dayFmt(b.start)+" · ":"")+hourFmt(b.start)+
     (b.isCurrent?" · this hour":"");
@@ -4761,9 +4854,7 @@ function dailyAnalyticsHtml(D,k,now){
   const data=dailyAnalyticsData(D,now,k);
   const {buckets,exact}=data;
   const fmtDay=day=>{
-    const d=new Date(day+"T12:00:00Z");
-    return d.toLocaleDateString("en-GB",
-      {day:"numeric",month:"short",timeZone:"UTC"}); };
+    return fmtWith(UTC_DM,Date.parse(day+"T12:00:00Z")); };
   const stat=(label,value,sub)=>`<div class="daily-stat">
       <span class="lbl">${label}</span>
       <b>${value===null||value===undefined?"—":value}</b>
@@ -4983,6 +5074,9 @@ function kpiAnalyticsHtml(D){
    Open-state (2026-12-06): stable foldKey থাকলে state.homeFoldOpen
    থেকে open restore হয় — live re-render-এ খোলা fold বন্ধ হয় না।
    Key ছাড়া call আগের মতোই default closed (backward compatible)। */
+/* শুধু ভারী list fold lazy (Running now = সব running task-এর
+   table, Recent chain); ছোট strip-গুলো আগের মতো সবসময় DOM-এ। */
+const HOME_FOLD_LAZY=new Set(["running","chain"]);
 function homeFold(title,count,body,foldKey){
   if(!body||!String(body).trim()) return "";
   const open=!!(foldKey&&state.homeFoldOpen
@@ -4993,7 +5087,11 @@ function homeFold(title,count,body,foldKey){
     +`<span class="home-fold-title">${title}</span>`
     +(count!=null?` <span class="hint">(${count})</span>`:"")
     +`<span class="home-fold-chev" aria-hidden="true"></span></summary>`
-    +`<div class="home-fold-body">${body}</div></details>`;
+    /* Perf (review loop): বন্ধ fold-এর body DOM-এ নয় — Running now
+       table একাই 2.6k node লুকিয়ে parse/style হতো। খুললে toggle
+       handler render() ডাকে, তখন body বসে (state.homeFoldOpen)। */
+    +(open||!HOME_FOLD_LAZY.has(foldKey)?`<div class="home-fold-body">${body}</div>`
+      :`<div class="home-fold-body" data-fold-lazy></div>`)+`</details>`;
 }
 function homeFoldStateForTest(patch){
   if(patch) state.homeFoldOpen=Object.assign({},patch);
@@ -5977,7 +6075,7 @@ function pageKanban(D){
       ?`<span class="pill team" data-done-total="${badgeN}" title="${badgeN} done tasks total" aria-label="${badgeN} done tasks total">${badgeN}</span>`
       :`<span class="pill team" title="${badgeN} tasks${unfiltered&&k.hasAggregate?" (board total; cards show the latest updates)":" shown"}">${badgeN}</span>`;
     const body=c.state==="done"?doneColumnHtml("kanban",items)
-      :items.length?items.map(t=>taskCard(t,D.tasks)).join("")
+      :items.length?kanbanColumnCardsHtml(c.state,items,D.tasks)
       :'<p class="muted small" style="text-align:center">Empty</p>';
     return `<div class="kcol" data-col="${ci}" data-state="${c.state}"><h3>${c.title}${badge}</h3>
     ${c.note?`<p class="small muted kcol-note">${esc(c.note)}</p>`:""}
@@ -6019,18 +6117,44 @@ function pageKanban(D){
   ${roadmapVisibilityStripHtml(D,"board")}
   ${boardHtml}`;
 }
+/* Perf O1 (review loop): 500 task-এর সব row (7.2k DOM node)
+   একসাথে নয় — সর্বশেষ TL_PAGE_SIZE task (chronological order
+   অটুট), উপরে "Show N older"। Bar scale দেখানো row-গুলোর span
+   থেকে, তাই কম row-এও bar পড়ার মতো চওড়া। Sort-এ প্রতি compare-এ
+   Date parse নয় — একবার parse করা timestamp। */
+const TL_PAGE_SIZE=120;
+function nextTimelineVisible(current,total){
+  const shown=Math.max(TL_PAGE_SIZE,num(current)||TL_PAGE_SIZE);
+  return shown>=num(total)?TL_PAGE_SIZE
+    :Math.min(num(total),shown+TL_PAGE_SIZE*2);
+}
 function pageTimeline(D){
-  const tasks=[...(D.tasks||[])].sort((a,b)=>
-    new Date(a.created_at)-new Date(b.created_at));
-  if(!tasks.length) return `<h1>${icon("calendar")} Timeline</h1>${emptyState("No tasks","Dispatch work and it will appear here on the timeline.")}`;
-  const start=Math.min(...tasks.map(t=>new Date(t.created_at).getTime()));
+  const all=(D.tasks||[]).map(t=>[Date.parse(t.created_at)||0,t])
+    .sort((a,b)=>a[0]-b[0]);
+  if(!all.length) return `<h1>${icon("calendar")} Timeline</h1>${emptyState("No tasks","Dispatch work and it will appear here on the timeline.")}`;
+  const total=all.length;
+  const visible=Math.min(total,Math.max(TL_PAGE_SIZE,
+    num(state.timelineVisible)||TL_PAGE_SIZE));
+  const shown=all.slice(total-visible);
+  const tasks=shown.map(x=>x[1]);
+  const start=shown[0][0];
   const end=Date.now(), span=Math.max(1,end-start);
+  const remaining=total-visible;
+  const more=total>TL_PAGE_SIZE?`<div class="tl-more">
+    <span class="small muted" aria-live="polite">Showing latest ${visible} of ${total}</span>
+    <button type="button" class="btn note" data-tl-more data-tl-total="${total}"
+      aria-expanded="${visible>TL_PAGE_SIZE}">${remaining
+        ?`Show ${Math.min(TL_PAGE_SIZE*2,remaining)} older`
+        :`Show latest ${TL_PAGE_SIZE} only`}</button></div>`:"";
   return `<h1>${icon("calendar")} Timeline</h1>
   <p class="sub">Each task from creation to now/completion; colour = status.</p>
-  <div class="card">${tasks.map(t=>{
+  ${more}<div class="card">${tasks.map(t=>{
     const s=new Date(t.started_at||t.created_at).getTime();
     const e=t.completed_at?new Date(t.completed_at).getTime():end;
-    const left=Math.max(0,(s-start)/span*100), width=Math.max(1.5,(e-s)/span*100);
+    /* Clock skew guard: ভবিষ্যতের created_at-এ left>100 হয়ে
+       width negative হতো — bar track-এর ভেতরেই থাকে। */
+    const left=Math.min(98.5,Math.max(0,(s-start)/span*100)),
+      width=Math.max(1.5,(e-s)/span*100);
     const color=(STATUS_META[t.status]||{}).color||"#9aa3b2";
     return `<div class="timeline-row">
       <div><a href="#" data-task="${esc(t.task_key)}"><b>${esc(t.title)}</b></a>
@@ -9905,7 +10029,7 @@ function pageProjectsNextSteps(D,sums){
         aria-hidden="true"></span><b>Working now (${working.length})</b>
         <span class="pm-run-stack">${[...new Set(working.map(
           it=>it.owner_team||"the team"))].slice(0,4).map(
-          t=>avatar(displayOwnerName(t),"pm-run-avatar")).join("")}</span>
+          t=>avatarUse(displayOwnerName(t),"pm-run-avatar")).join("")}</span>
         <span class="small muted">dispatched — team is on it</span></div>
       ${working.map(it=>nextStepRowHtml(it,D,sum)).join("")}</div>`:"";
     const pipe=["research","analysis","planning","ready"].map(st=>
@@ -11777,6 +11901,7 @@ function render(){
     scrollDeferFirstAt=0;
   }
   AVATAR_SPRITE.clear();
+  kpisMemo=null; /* একই tick-এ data patch-এর পর render-ও fresh kpis */
   const D=state.data;
   if(!state.authed||!D){ renderLogin(); return; }
   const route=parseRoute();
@@ -11964,7 +12089,7 @@ function render(){
   const savedWin={x:window.scrollX,y:window.scrollY};
   const kanbanFlip=captureKanbanFlip(sameRoute);
   const sprite=AVATAR_SPRITE.size
-    ?`<svg width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${[...AVATAR_SPRITE.values()].join("")}</defs></svg>`:"";
+    ?`<svg data-avatar-sprite width="0" height="0" style="position:absolute" aria-hidden="true"><defs>${[...AVATAR_SPRITE.values()].join("")}</defs></svg>`:"";
   captureNumberSnapshot();
   /* Perf Phase 1 (F1): same-route live update-এ পুরো shell
      innerHTML নয় — sidebar/topbar/bottom-nav DOM বেঁচে থাকে
@@ -12038,6 +12163,16 @@ function render(){
           if(bellBtn) bellBtn.appendChild(newBell); }
         const stamp=appEl.querySelector("[data-generated-at]");
         if(stamp) stamp.textContent=fmtDate(D.generated_at);
+        /* Avatar sprite sync (bug: region swap-এ নতুন avatar-এর
+           <defs> বসত না, SSE-তে নতুন agent এলে ছবি ফাঁকা)। */
+        /* :scope DocumentFragment-এ match করে না — children খুঁজি। */
+        const spriteOf=root=>[...root.children]
+          .find(c=>c.matches("svg[data-avatar-sprite]"))||null;
+        const oldSp=spriteOf(appEl), newSp=spriteOf(frag);
+        if(oldSp&&newSp){
+          if(oldSp.outerHTML!==newSp.outerHTML) oldSp.replaceWith(newSp); }
+        else if(oldSp) oldSp.remove();
+        else if(newSp) appEl.prepend(newSp);
         regionSwapped=true;
       }
     }catch(e){ regionSwapped=false; }
@@ -13469,6 +13604,8 @@ function init(){
     if(!el||!el.dataset||!el.dataset.homeFold) return;
     if(el.open) state.homeFoldOpen[el.dataset.homeFold]=true;
     else delete state.homeFoldOpen[el.dataset.homeFold];
+    if(el.open&&el.querySelector(":scope>.home-fold-body[data-fold-lazy]"))
+      render();
   },true);
   document.addEventListener("click",async e=>{
     /* Avatar agent switcher: avatar click = menu toggle; menu-র
@@ -13723,6 +13860,29 @@ function init(){
         }
         toast(message,"error","Message not sent");
       }
+      return; }
+    const tlMore=e.target.closest("[data-tl-more]");
+    if(tlMore){ e.preventDefault(); e.stopPropagation();
+      state.timelineVisible=nextTimelineVisible(
+        state.timelineVisible,tlMore.dataset.tlTotal);
+      render();
+      const b=document.querySelector("[data-tl-more]");
+      if(b) b.focus({preventScroll:true});
+      return; }
+    const kcolMore=e.target.closest("[data-kcol-more]");
+    if(kcolMore){ e.preventDefault(); e.stopPropagation();
+      const context=kcolMore.dataset.kcolContext;
+      const collapsing=(state.kcolVisible[context]||KCOL_PAGE_SIZE)>=
+        num(kcolMore.dataset.kcolTotal);
+      state.kcolVisible[context]=nextKcolVisibleCount(
+        state.kcolVisible[context],kcolMore.dataset.kcolTotal);
+      render();
+      const nextBtn=[...document.querySelectorAll("[data-kcol-more]")]
+        .find(btn=>btn.dataset.kcolContext===context);
+      if(nextBtn){ nextBtn.focus({preventScroll:true});
+        if(collapsing) nextBtn.scrollIntoView(
+          {block:"nearest",inline:"nearest",
+           behavior:reducedMotion?"auto":"smooth"}); }
       return; }
     const doneMore=e.target.closest("[data-done-more]");
     if(doneMore){ e.preventDefault(); e.stopPropagation();

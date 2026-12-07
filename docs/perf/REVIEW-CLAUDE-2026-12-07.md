@@ -118,3 +118,78 @@ ui_audit: 0 errors, 0 overflow, 0 empty pages. Route-change render: kanban 112ms
 
 ### Measured
 JS 92/96 (the 4 asset failures are O2), with test_static_minify, verify_deploy_min, sara_polling and web_v2_serve all OK. The min bundle was rebuilt with the pinned esbuild.
+
+## Loop round 7: kanban render profiling (scope per Alex: speed, frontend, bugs/errors)
+
+CDP CPU profile of 10 kanban re-renders (500 tasks, desktop):
+
+| # | Finding | Fix |
+|---|---|---|
+| R16 | `parkedReason` same-title fallback scanned the whole pool and lowercased every sibling for **each** parked card: O(parked × n). With 500 tasks that cost ~18ms of CPU per kanban render (`norm` plus `parkedReason` were the #2 hotspot after innerHTML). | A per-pool title index (`sameTitleGroup`) is built once per synchronous pass and cleared in a microtask, so it can never go stale after in-place delta patches. `norm` dropped out of the profile. `tests/test_parked_reason_index.js` checks 20 randomized pools for equivalence with the old algorithm and confirms an in-place patch rebuilds the index. |
+
+### Profile after fix (remaining kanban cost)
+- `render` self (shell innerHTML parse) is about 80ms/render. **O1 is still the main lever**: route change rebuilds the whole shell, sidebar and panels included. Only region swap or virtualization will bring this under 16ms.
+- `replaceWith` (swapRegion) is about 13ms. No listener, DOM, or heap growth across 60 renders (no leak).
+- `tickStopwatches` `getClientRects` is cheap unless layout is dirty. It runs on the 1 Hz interval only, so no change.
+
+## Loop round 8: O1 partial, kanban column paging
+
+| # | Finding | Fix |
+|---|---|---|
+| R17 | Kanban rendered every card of every column. With a 500-task payload that was Running 84 + Blocked 166 cards × 21 nodes, **8,566 DOM nodes**, and each route change cost 100–160ms (innerHTML parse dominated the profile). | Non-done columns reuse the Done column's existing paging pattern: the first 40 cards (payload is `updated_at DESC`, so latest first), then "Show 80 more", and "Show less" once everything is shown. The badge still shows the full total. Expansion is kept in `state.kcolVisible`, keyed by column and filter, so live SSE re-renders don't collapse an opened column. Existing `.kcol .done-more-btn` styles are reused, and focus returns to the button after each click. |
+
+**Measured (same mock, desktop):** DOM 8,566 → **3,950** (−54%). Kanban re-render went from 85–160ms to **68–93ms**. Browser click test: 40 → 120 → (re-render keeps 120) → 166 → collapse to 40, focus kept, 0 page errors. `tests/test_kanban_column_paging.js` added.
+
+Remaining cost is the shell innerHTML on route change (~45ms). The next step is to extend region swap to route changes (swap main + sub + nav `aria-current` only).
+
+## Loop round 9: route-change region swap evaluated; avatar sprite bug fixed
+
+| # | Finding | Fix |
+|---|---|---|
+| R18 | **Bug: blank avatars after a live update.** Same-route region swap kept the old avatar `<defs>` sprite outside `.shell`. An avatar first seen in an SSE update (new team or agent) referenced a def that did not exist. Chromium repro on main: inject a live task with a new team, then 2 dangling `<use href="#av-…">`. | The sprite is marked `data-avatar-sprite` and synced during region swap. Note that `:scope>` never matches on a DocumentFragment, so the lookup goes through `children`. After the fix: 0 dangling. Guard test: `tests/test_avatar_sprite_swap.js`. |
+
+**Rejected experiment: region swap on route change.** A DOM diff shows the sidebar and topbar are route-independent except for nav `aria-current`, so this was feasible. Measured three times each over a 30-switch route sequence: p50 was **52–61ms with swap versus 46–51ms with full innerHTML**. On a route change main always differs, so the template parse plus `outerHTML` comparisons cost more than they save. (An earlier "faster" reading came from the sprite bug skipping avatar rendering.) Reverted. Route change stays on the full path. The remaining lever for O1 is per-page DOM size (paging/virtualization) plus the React v2 routes.
+
+ui_audit (35 routes × 3 viewports): 0 page errors, 0 overflow, 0 empty. JS 95/99 (the 4 failures are O2).
+
+## Loop round 10: Timeline paging + layout fixes
+
+| # | Finding | Fix |
+|---|---|---|
+| R19 | Timeline rendered all 500 rows: **7,264 DOM nodes**, 90ms. The sort also parsed `new Date()` twice per comparison. | Render the latest 120 tasks, still in chronological order, with "Show 240 older" and "Show latest 120 only". Timestamps are parsed once before sorting. The bar scale uses the visible span. → **3,176 nodes, 34ms** desktop (mobile 16ms). `tests/test_timeline_paging.js`. |
+| R20 | Clock skew bug: a `created_at` in the future gave `left>100` and a **negative bar width**. | `left` is clamped to 0–98.5%. |
+| R21 | Design: the status column was 90px, so "Paused 09:55:00" and "Blocked 19:20:02" were clipped. | Fixed 160px column. `auto` was tried first, but it misaligned bar tracks per row. |
+| R22 | Design: a pager inside the `.card` was covered by the layout drag handle (`.layout-ctl`), so the click didn't register. A browser test caught it. | The pager sits above the card, left-aligned. |
+
+Browser: 120 → 360 rows (kept across a live re-render) → collapse to 120, focus kept, 0 errors. ui_audit: 0 errors, 0 overflow, timeline clipped 0. JS 96/100 (the 4 failures are O2).
+
+## Loop round 11: Home render CPU
+
+| # | Finding | Fix |
+|---|---|---|
+| R23 | `toLocaleTimeString/DateString(locale, opts)` and `Number.toLocaleString` build a **new Intl formatter on every call**. On Home, `fmtDay`, `dayFmt`, `hourFmt`, `hourlyLabel` and the hourly rows took about 15ms of CPU per render. | `intlFmt()` caches the formatter instances. `fmtWith()` keeps the old `"Invalid Date"` output (Intl.format would throw). Also applied to `fmtMoney`. `tests/test_intl_fmt_cache.js` compares 2,000 timestamps across 4 formats, plus money and NaN cases, and gets byte-identical output. |
+| R24 | `kpis(D)` is called about 17 times per render (shell badges plus page sections), and each call scans the full task list. | Memoized per synchronous pass for the same `D`. The memo is cleared by microtask **and at `render()` start**, so a same-tick data patch is never stale. Calls with `nowMs` bypass the memo. Callers were audited: none mutate the result. `tests/test_kpis_memo.js`. |
+
+**Route-switch benchmark** (30 switches across 10 routes, 3 runs each, the whole PR #5 vs origin/main): p50 **55–68 → 39–46ms**, p90 **94–107 → 65–77ms** (about −25% to −30%). JS 98/102 (the 4 failures are O2).
+
+## Loop round 12: mobile tap targets and floating-layer overlap
+
+| # | Finding | Fix |
+|---|---|---|
+| R25 | ui_audit mobile: Mentor Discovery links were 22px tall (×17), the decision-slide title link 19px, and Logout 31px. WCAG 2.5.8 requires at least 24px. | Under `(max-width:760px),(pointer:coarse)`: `.md-links a` gets min-height 44px, `.ds-title` gets 7px vertical padding, and Logout gets min-height 44px. Desktop pointer layout is unchanged. Re-measured: 0 small taps on home, kanban and mentor-discovery. |
+| R26 | **Overlap bug (mobile 390px):** `.ov-edge` (Live overview tab, bottom 92px, right) sat under `.pa-root` (Adiba presence, bottom 84px, right, z 9990, `pointer-events:none`). The avatar was drawn over the tab, and a tap on the avatar opened Live overview. | While presence is visible on mobile, the edge tab moves to right-middle, as on desktop. Verified: no overlap with presence or the decision slide, and the tab still receives the tap. A dragged inline position still takes precedence. |
+
+## Loop round 13: avatar sprite for repeated lists; audit false positives
+
+| # | Finding | Fix |
+|---|---|---|
+| R27 | The Chain feed (and running-by-team, scheduled, project running rows) rendered a **full inline avatar SVG per row**: about 75 nodes (defs, gradients, clipPath) and about 4KB each. Repeating a name also repeated the same gradient IDs in the DOM, which is invalid HTML. Chain main was **4,766 nodes** for 60 events. | These lists now use `avatarUse` (a shared `<symbol>` sprite plus `<use>`, 3 nodes per row), the same path Kanban already uses. All callers render inside `render()`, so the sprite always contains their defs. Chain main is **746 nodes (−84%)** and the page total went from 6,312 to 2,362. Live-update check: a new actor in a chain event gives 0 dangling `<use>`. |
+| R28 | ui_audit "clipped" counted `.sr-only` labels, which are visually hidden by design: 4–5 false positives on every page. | The harness skips `.sr-only`. Real clipped text across 35 routes × 3 viewports: **0**. |
+
+ui_audit: 0 errors, 0 overflow, 0 empty, 0 clipped. 3 small taps remain on mobile (down from about 50 before R25). JS 98/102.
+
+## Loop round 14: Home closed heavy folds lazy
+
+| # | Finding | Fix |
+|---|---|---|
+| R29 | Home "Running now" (a table of every running task) sits in a `<details>` fold that is **closed by default**, yet its body was always in the DOM: 2,608 hidden nodes parsed and styled on every Home render. | Closed `running` and `chain` folds render an empty `data-fold-lazy` body. Opening the fold (the toggle handler) calls `render()`, and the body comes from `state.homeFoldOpen`. Small strip folds stay eager, because existing tests rely on their content. The summary count is unchanged. Home default DOM went from **6,363 to 3,666**. Browser: open → 84 rows, re-render keeps them open, close then re-render → lazy again, 0 errors. `tests/test_home_fold_lazy.js`. |
