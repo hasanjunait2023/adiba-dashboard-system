@@ -46,7 +46,7 @@ assert(js.includes("Still loading"), "watchdog honest slow message");
 // checker condition 2): 12s AbortController timeout r.json()
 // body-read পর্যন্ত (headers নয়), double stringify বাদ।
 const dash = fs.readFileSync(api + "dashboard.js", "utf8");
-const ldStart = dash.indexOf("async function loadDataInner()");
+const ldStart = dash.indexOf("async function loadDataInner(") /* FEBE1505: signature-এ force arg যোগ হয়েছে */;
 const ldEnd = dash.indexOf("function refreshPageLoader()");
 assert(ldStart > 0 && ldEnd > ldStart, "loadDataInner block নেই");
 const ld = dash.slice(ldStart, ldEnd);

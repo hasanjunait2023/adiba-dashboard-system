@@ -3811,7 +3811,9 @@ main .card:hover{transform:none;
 .kpi .lbl::before{content:"";display:inline-block;width:7px;height:7px;
   margin-right:7px;border-radius:50%;background:var(--green);
   box-shadow:0 0 8px color-mix(in srgb,var(--green) 60%,transparent);
-  animation:live-opacity 2.8s ease-in-out infinite;vertical-align:1px}
+  /* FEBE1605 Option A: live-opacity সরানো — নিচের anti-slop pass-এ
+     .kpi .lbl::before{display:none}, declaration dead ছিল। */
+  vertical-align:1px}
 .analytics-card:hover{transform:none;
   box-shadow:var(--glass-shadow),
     0 0 24px color-mix(in srgb,var(--sky) 18%,transparent)}

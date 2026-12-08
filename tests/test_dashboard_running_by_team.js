@@ -173,7 +173,7 @@ assert.strictEqual((js.match(/tickStopwatches\(\); \},1000\)/g) || []).length, 1
 assert(css.includes(".rbt-grid{") && css.includes("minmax(min(270px,100%),1fr)"),
   "responsive grid cannot overflow");
 assert(css.includes("@media (max-width:760px)") &&
-       css.includes(".rbt-grid{grid-template-columns:1fr}"), "mobile stack");
+       css.includes(".rbt-grid{gap:12px;margin-top:14px;grid-template-columns:1fr}") /* FEBE1505: mobile rule-এ gap/margin যোগ */, "mobile stack");
 assert(css.includes(".rbt-team.is-stale{border-color:") &&
        css.includes("var(--orange)"), "stale amber token");
 assert(!/\.rbt-team:hover\{[^}]*transform/.test(css), "hover glow only, no lift");

@@ -7,6 +7,12 @@ const assert = require("assert");
 const fs = require("fs");
 const path = require("path");
 const css = fs.readFileSync(path.join(__dirname, "..", "api", "dashboard.css"), "utf8");
+/* FEBE1605: keyframes-এর 6টি (live-opacity/shimmer/typing-bounce/
+   bf-hover/bf-flap-l/bf-flap-r) dashboard-critical.css-এ, global
+   reduced-motion rule-ও সেখানে; html দুই sheet-ই load করে।
+   তাই keyframes/RM যাচাই দুই sheet মিলিয়ে (allCss)। */
+const critCss = fs.readFileSync(path.join(__dirname, "..", "api", "dashboard-critical.css"), "utf8");
+const allCss = css + "\n" + critCss;
 
 // 1) সরানো repaint/বহু-instance infinite animation আর নেই
 for (const gone of ["animation:beam", "adiba-ring", "adiba-breathe",
@@ -28,8 +34,21 @@ assert(!/\.bar>i\{[^}]*animation/.test(css), ".bar>i-তে animation রয়�
 const allowed = new Set(["live-opacity", "pm-run-pulse", "shimmer",
   "typing-bounce", "bf-hover", "bf-flap-l", "bf-flap-r", "tf-signal-down",
   "ms-wire-slide"]);
-const infinite = [...css.matchAll(/animation:([a-z-]+)[^;}]*infinite/g)]
-  .map(m => m[1]);
+/* FEBE1605 Option A: cap 15 অপরিবর্তিত। .kpi .lbl::before-এর
+   live-opacity সরানো — পরের anti-slop pass-এ ওই pseudo-element
+   display:none, অর্থাৎ declaration-টি dead/invisible; সরালে
+   visual পরিবর্তন 0, distinct infinite 16->15। */
+/* গণনা distinct (selector+name): critical-এর 7টি infinite হুবহু
+   একই selector/declaration-এর duplicate (critical-first paint-এর
+   জন্য), runtime-এ আলাদা instance নয় — দুই sheet যোগ করে 23
+   গুনলে double-count। Distinct মোটই আসল সংখ্যা। */
+const seenInf = new Set(); const infinite = [];
+for (const sheet of [css, critCss])
+  for (const m of sheet.matchAll(/([^{}]+)\{[^}]*animation:([a-z-]+)[^;}]*infinite/g)) {
+    const sel = m[1].replace(/\/\*[\s\S]*?\*\//g, "").trim();
+    const key = sel + "|" + m[2];
+    if (!seenInf.has(key)) { seenInf.add(key); infinite.push(m[2]); }
+  }
 /* Cap 14->15 (Alex 2026-12-06 23:39+23:50): mentor stage
    wire sliding light Alex-এর explicit নির্দেশ; ms-wire-slide
    transform-only compositor, paint নয় (নিচের property
@@ -44,20 +63,20 @@ for (const name of infinite)
 // paint/layout property (border/box-shadow/background/color/size) নয়।
 for (const name of allowed) {
   if (name === "shimmer") continue;
-  const start = css.indexOf(`@keyframes ${name}{`);
+  const start = allCss.indexOf(`@keyframes ${name}{`);
   assert(start >= 0, `keyframes নেই: ${name}`);
   // brace-matching: শুধু এই @keyframes block-টাই, পরের rule নয়
   let depth = 0, end = start;
-  for (; end < css.length; end++) {
-    if (css[end] === "{") depth++;
-    else if (css[end] === "}" && --depth === 0) { end++; break; }
+  for (; end < allCss.length; end++) {
+    if (allCss[end] === "{") depth++;
+    else if (allCss[end] === "}" && --depth === 0) { end++; break; }
   }
-  const body = css.slice(start, end);
+  const body = allCss.slice(start, end);
   assert(!/(border|box-shadow|background|color:|width:|height:|top:|left:|margin|padding|filter:)/.test(body),
     `${name} keyframes-এ paint/layout property: ${body.slice(0, 160)}`);
 }
 // স্থায়ী live dot গুলো opacity-only keyframes ব্যবহার করে
-assert(/@keyframes live-opacity\{0%,100%\{opacity:1\}50%\{opacity:\.45\}\}/.test(css),
+assert(/@keyframes live-opacity\{0%,100%\{opacity:1\}50%\{opacity:\.45\}\}/.test(allCss),
   "live-opacity keyframes opacity-only নয়");
 
 // 3) hover glow only — শেষ override block-এ lift/scale বন্ধ
@@ -70,9 +89,9 @@ for (const sel of ["nav.side button:hover", ".btn:hover", ".avatar.char:hover",
 }
 
 // 4) reduced-motion global rule অক্ষত
-assert(css.includes("@media (prefers-reduced-motion:reduce)"),
+assert(allCss.includes("@media (prefers-reduced-motion:reduce)"),
   "reduced-motion rule নেই");
-assert(css.includes("animation-iteration-count:1!important"),
+assert(allCss.includes("animation-iteration-count:1!important"),
   "reduced-motion iteration cap নেই");
 
 // 5) static premium বিকল্প আছে (look নষ্ট নয়)
@@ -89,7 +108,7 @@ assert(blurDecls.length <= 32,
   `backdrop blur declaration অস্বাভাবিক: ${blurDecls.length} (cap 32)`);
 for (const sel of [".shell", "aside.side", ".kcol", ".search",
     ".org-viewport", ".brain-viewport", ".org-section-head"]) {
-  assert(css.includes(
+  assert(allCss.includes(
     `html[data-theme="black"][data-mode="dark"] ${sel}`),
     `black-dark backdrop-none তালিকায় ${sel} নেই`);
 }

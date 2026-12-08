@@ -9,6 +9,9 @@ const fs = require("fs");
 const path = require("path");
 const js = fs.readFileSync(path.join(__dirname, "../api/dashboard.js"), "utf8");
 const css = fs.readFileSync(path.join(__dirname, "../api/dashboard.css"), "utf8");
+/* FEBE1505 triage: live-opacity keyframes dashboard-critical.css-এ
+   (critical sheet html-এ load হয়); দুই sheet মিলিয়ে খোঁজো। */
+const critCss = fs.readFileSync(path.join(__dirname, "../api/dashboard-critical.css"), "utf8");
 
 // live-badge fixed slot in topbar, all states same width
 const blockAt = css.indexOf("Live-badge + notification digit fixed slot");
@@ -43,7 +46,7 @@ assert(css.includes(
   "animation:live-opacity 2.4s ease-in-out infinite}"),
   "bulb ticking dot (live-opacity) নেই");
 assert(/@keyframes live-opacity\{0%,100%\{opacity:1\}50%\{opacity:\.45\}\}/
-  .test(css), "live-opacity bulb keyframes নেই");
+  .test(css + critCss), "live-opacity bulb keyframes নেই");
 
 // notification digit: fixed width + 99+ cap, 9->10->99+ same box
 assert(block.includes(".top-btn .n-badge{width:27px;min-width:27px"),

@@ -184,6 +184,13 @@ fi
 # বনাম deploy copy checksum guard; mismatch হলে ALARM exit 2,
 # deploy এগোবে না (fail-closed)। Dry-run-এ শুধু guard check।
 # Migration apply এখানে হয় না — apply আলাদা ধাপ (runner)।
+# FEBE1705 guard preflight (Junait deploy approval 2026-12-08 17:14):
+# unregistered migration guard; WARN-HELD 0103 dispositionসহ এগোয়,
+# plain WARN/CHECK-FAILED-এ fail-closed থামে। Env pin canonical পথে।
+GUARD_SCRIPT="$SCRIPT_DIR/unregistered_migration_guard.py" \
+  bash "$SCRIPT_DIR/guard_preflight_wrapper.sh" \
+  --migrations-dir "$SCRIPT_DIR/../migrations" \
+  --runner "$SCRIPT_DIR/../migrations/apply_migrations.py"
 if [ "$DRY_RUN" -eq 1 ]; then
   bash "$SCRIPT_DIR/sync_migrations.sh" --check
 else
