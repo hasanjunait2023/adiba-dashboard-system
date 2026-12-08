@@ -284,6 +284,11 @@
   }
 
   function poll() {
+    /* Live ON/OFF gate (Junait 2026-12-08): manual OFF / hidden
+       auto-pause-এ presence GET/POST কিছুই নয়। Interval চলতে
+       থাকে, ON/visible-এর পরের tick-এ নিজে resume। */
+    if (window.__adibaLivePaused &&
+        window.__adibaLivePaused()) return;
     if (flagOff()) return;
     var local = syncDashboardCall();
     fetch("/api/v1/presence/call", { credentials: "same-origin" })

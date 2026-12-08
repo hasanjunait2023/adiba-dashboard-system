@@ -119,8 +119,12 @@ function segHash(chunkSrc, marker) {
     .split("/*__" + marker + "_END__*/")[0];
   return crypto.createHash("sha256").update(inner).digest("hex");
 }
+/* Live ON/OFF (Junait 2026-12-08 17:20): learning sync-e
+   __adibaLivePaused gate — ichchakrito bodol, tai hash re-pin.
+   Ager verbatim hash chhilo
+   685e3320e3f7633ba7ad54d982efe956d5a6c3bc4d98c5cf6244bb9afec10097. */
 assert.strictEqual(segHash(learnChunk, "LEARNING_LOGIC"),
-  "685e3320e3f7633ba7ad54d982efe956d5a6c3bc4d98c5cf6244bb9afec10097",
+  "264747fcdda70cccc25f5aad5f69a4e8ef6c8a8e80f3d68aace1cb4ae0e590a9",
   "learning logic verbatim hash");
 assert.strictEqual(segHash(learnChunk, "LEARNING_PAGE"),
   "4ed745d0423d0e21d2a13478996713b1dfb35094a4d21a60e08fa84baede0a06",
@@ -132,8 +136,12 @@ assert.strictEqual(segHash(learnChunk, "LEARNING_HANDLER"),
    discovery logic-e ichchakrito bodol, tai hash re-pin.
    Ager verbatim hash chhilo
    9bd5e709587fdf9679fb075a1091631f6379aca6115376c437dc05b7dde44ca1. */
+/* Live ON/OFF (Junait 2026-12-08 17:20): discovery sync-gulote
+   __adibaLivePaused gate — ichchakrito bodol, tai hash re-pin.
+   Ager verbatim hash chhilo
+   6a3cc4befd50635d6038a6932dd6b66baa9df166ade63da50e12ae1cadab03f3. */
 assert.strictEqual(segHash(mentorChunk, "DISCOVERY_LOGIC"),
-  "6a3cc4befd50635d6038a6932dd6b66baa9df166ade63da50e12ae1cadab03f3",
+  "638ea518c0e5e0282f7585ae3f681b3611ee8afffd2417d41445f645539651e6",
   "discovery logic verbatim hash");
 assert.strictEqual(segHash(mentorChunk, "DISCOVERY_HANDLER"),
   "9de1044c65edc17c7c547e64f9b7d8f241ab5118005bcb4aa3ac10e636c0f4b0",
@@ -166,8 +174,12 @@ for (const probe of ["function pageTaskFlow(D){",
                      "createTaskFlowPage", "taskFlowHandleClick",
                      '"task-flow":{meta:"asset-chunk-task-flow-js"'])
   assert.ok(core.includes(probe), "core gate/stub: " + probe);
+/* Live ON/OFF (Junait 2026-12-08 17:20): loadTaskFlow-e
+   __adibaLivePaused gate — ichchakrito bodol, tai hash re-pin.
+   Ager verbatim hash chhilo
+   f073034e401729729f67ddbf34132b4bd14272868d4cdefa4065a4569d6caaf9. */
 assert.strictEqual(segHash(taskFlowChunk, "TASKFLOW_LOGIC"),
-  "f073034e401729729f67ddbf34132b4bd14272868d4cdefa4065a4569d6caaf9",
+  "db1ccef71c286913f610387343dfd11262caca4d8705f4885429a1da59f87ff2",
   "task-flow logic verbatim hash");
 assert.strictEqual(segHash(taskFlowChunk, "TASKFLOW_PAGE"),
   "fe3f8a666ba2d051975be99c0c8edabe0db32fdecf92785c59efedfd4aff0096",

@@ -68,6 +68,8 @@ const taskFlowState={data:null,error:"",loading:false,at:0,attemptAt:0,
 function taskFlowStateForTest(patch){
   Object.assign(taskFlowState,patch||{}); return taskFlowState; }
 async function loadTaskFlow(force){
+  if(typeof window!=="undefined"&&window.__adibaLivePaused
+     &&window.__adibaLivePaused()) return; /* Live OFF: pulling 0 */
   if(typeof fetch==="undefined"||!state.authed||taskFlowState.loading)
     return;
   const now=Date.now();

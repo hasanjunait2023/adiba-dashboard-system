@@ -6667,6 +6667,17 @@ main.page-home .needs-card .att-btn{min-height:32px;
 .ov-mentor-summary::-webkit-details-marker{display:none}
 .ov-mentor-summary .hint{color:var(--muted);font-size:.72rem;
   font-weight:600;text-transform:none;letter-spacing:0}
+
+/* Live ON/OFF button (Junait 2026-12-08 17:20 +06): topbar
+   live-badge fixed slot-ই button — প্রস্থ/অবস্থান আগের মতোই
+   (140/124/104px slot rule উপরে), layout shift নয়। OFF/paused
+   amber stale রঙ (.live-badge.off), focus ring স্পষ্ট। */
+button.live-badge{border:0;cursor:pointer;font:inherit;
+  font-weight:700}
+button.live-badge:focus-visible{outline:2px solid var(--accent);
+  outline-offset:2px}
+.live-badge.paused{background:var(--pill-wait-bg);
+  color:var(--pill-wait-fg)}
 /* কলাম সংখ্যা auto-fit-ই ঠিক করে — viewport media query দিয়ে
    জোর করে কলাম বসালে sidebar/overview-এর জায়গা হিসাবের
    বাইরে থেকে card আবার সরু হয় (2026-12-07 live bug)। */

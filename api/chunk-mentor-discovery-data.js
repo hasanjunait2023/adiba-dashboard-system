@@ -491,6 +491,8 @@ function mentorDiscoveryCloned(){
    fallback dekhabe kintu label-e offline bola thakbe — DB bole
    chalano noy. SSE board event-e loadData render hole abar sync. */
 async function mentorDiscoverySyncFromServer(force){
+  if(typeof window!=="undefined"&&window.__adibaLivePaused
+     &&window.__adibaLivePaused()) return; /* Live OFF: pulling 0 */
   if(typeof document==="undefined"||typeof fetch==="undefined") return;
   if(mentorDiscoveryState.syncing) return;
   if(!force&&Date.now()-mentorDiscoveryState.lastSyncAt<
@@ -528,6 +530,8 @@ function strategyDiscoveryStateForTest(patch){
   Object.assign(strategyDiscoveryState,patch||{});
   return strategyDiscoveryState; }
 async function strategyDiscoverySyncFromServer(force){
+  if(typeof window!=="undefined"&&window.__adibaLivePaused
+     &&window.__adibaLivePaused()) return; /* Live OFF: pulling 0 */
   if(typeof document==="undefined"||typeof fetch==="undefined") return;
   if(strategyDiscoveryState.syncing) return;
   if(!force&&Date.now()-strategyDiscoveryState.lastSyncAt<
@@ -728,6 +732,8 @@ function repoDiscoveryStateForTest(patch){
   Object.assign(repoDiscoveryState,patch||{});
   return repoDiscoveryState; }
 async function repoDiscoverySyncFromServer(force){
+  if(typeof window!=="undefined"&&window.__adibaLivePaused
+     &&window.__adibaLivePaused()) return; /* Live OFF: pulling 0 */
   if(typeof document==="undefined"||typeof fetch==="undefined") return;
   if(repoDiscoveryState.syncing) return;
   if(!force&&Date.now()-repoDiscoveryState.lastSyncAt<

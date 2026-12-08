@@ -54,6 +54,20 @@ function overviewOpenForViewport(pref, width, sessionChoice){
   if(pref==="min") return false;
   return !width||width>=1280; }
 
+/* Live ON/OFF (Junait 2026-12-08 17:20 +06): VPS processor
+   বাঁচাতে dashboard-এর সব background data pulling এক gate-এ।
+   liveManualOff = user-এর OFF (localStorage persist, reload-এও
+   থাকে); liveAutoPaused = tab hidden। livePaused() একটাই সত্য —
+   SSE/polling/watchdog/brain/page-loader/preference-sync/hashchange/
+   online/visibility সব পথ এই gate পার হয়। User-এর explicit
+   action (login/chat/decision) pulling নয়, বন্ধ হয় না। */
+let liveManualOff=(()=>{ try{
+    return localStorage.getItem("adiba-live-mode")==="off"; }
+  catch(e){ return false; } })();
+let liveAutoPaused=typeof document!=="undefined"&&!!document.hidden;
+let liveLoadCtl=null; /* in-flight dashboard fetch-এর abort ref */
+function livePaused(){ return liveManualOff||liveAutoPaused; }
+
 const state = {
   data:null, authed:false, live:false, lastEvent:null,
   conn:"connecting", dataStale:false,
@@ -5769,7 +5783,7 @@ function invalidatePreferencesCache(){
   preferenceGen++; preferenceRead=null;
   preferenceCache=null; preferenceCacheAt=0; preferenceEtag=null; }
 function schedulePrefResync(wait){
-  if(prefResyncTimer) return;
+  if(livePaused()||prefResyncTimer) return;
   prefResyncTimer=setTimeout(()=>{ prefResyncTimer=null;
     densitySyncFromServer(true); kanbanModeSyncFromServer(true);
     overviewPanelSyncFromServer(true);
@@ -5805,7 +5819,7 @@ function readPreferences(force){
   return req;
 }
 async function densitySyncFromServer(force){
-  if(typeof fetch==="undefined"||densitySyncState.syncing) return;
+  if(livePaused()||typeof fetch==="undefined"||densitySyncState.syncing) return;
   if(!force&&Date.now()-densitySyncState.lastSyncAt<20000) return;
   densitySyncState.syncing=true;
   try{
@@ -5863,7 +5877,7 @@ async function kanbanModePushToServer(v){
     if(kanbanModePending()===v) kanbanModeSetPending(null);
   }catch(e){ /* pending থাকে — পরের sync/online-এ আবার চেষ্টা */ } }
 async function kanbanModeSyncFromServer(force){
-  if(typeof fetch==="undefined"||kanbanModeSyncState.syncing) return;
+  if(livePaused()||typeof fetch==="undefined"||kanbanModeSyncState.syncing) return;
   if(!force&&Date.now()-kanbanModeSyncState.lastSyncAt<20000) return;
   kanbanModeSyncState.syncing=true;
   try{
@@ -5934,7 +5948,7 @@ async function overviewPanelPushToServer(v){
     if(overviewPanelPending()===v) overviewPanelSetPending(null);
   }catch(e){ /* pending থাকে — পরের sync/online-এ আবার চেষ্টা */ } }
 async function overviewPanelSyncFromServer(force){
-  if(typeof fetch==="undefined"||overviewPanelSyncState.syncing) return;
+  if(livePaused()||typeof fetch==="undefined"||overviewPanelSyncState.syncing) return;
   if(!force&&Date.now()-overviewPanelSyncState.lastSyncAt<20000) return;
   overviewPanelSyncState.syncing=true;
   try{
@@ -5995,7 +6009,7 @@ function makePrefSync(cfg){
        stale fetch যেন পুরনো মানে না ফেরায় তার timestamp। */
     userSet(v){ st.lastLocalAt=Date.now(); sync.push(v); },
     async sync(force){
-      if(typeof fetch==="undefined"||st.syncing) return;
+      if(livePaused()||typeof fetch==="undefined"||st.syncing) return;
       if(!force&&Date.now()-st.lastSyncAt<20000) return;
       st.syncing=true;
       try{
@@ -6438,7 +6452,7 @@ const problemState={data:null,error:"",loading:false,at:0,
 function problemStateForTest(patch){ Object.assign(problemState,patch||{});
   return problemState; }
 async function loadProblems(force){
-  if(typeof fetch==="undefined"||!state.authed||problemState.loading)
+  if(livePaused()||typeof fetch==="undefined"||!state.authed||problemState.loading)
     return;
   const now=Date.now();
   if(!force&&problemState.data&&now-problemState.at<20000) return;
@@ -6719,7 +6733,7 @@ async function nmFetch(path,opts){
 }
 async function loadNextMoves(force,scopeArg){
   const scope=scopeArg||nextMovesState.scope||"founder";
-  if(typeof fetch==="undefined"||!state.authed
+  if(livePaused()||typeof fetch==="undefined"||!state.authed
       ||nextMovesState.loading) return;
   const now=Date.now();
   if(!force&&nextMovesState.dataByScope[scope]
@@ -7132,7 +7146,7 @@ async function akFetch(path,opts){
   return r;
 }
 async function loadAdibaKanban(force){
-  if(typeof fetch==="undefined"||!state.authed
+  if(livePaused()||typeof fetch==="undefined"||!state.authed
       ||adibaKanbanState.loading) return;
   const now=Date.now();
   if(!force&&adibaKanbanState.data&&!adibaKanbanState.fixture
@@ -7676,7 +7690,7 @@ function goalMergeDispatched(payload){
       status:r.status||"dispatched"};
 }
 async function loadGoal(force){
-  if(typeof fetch==="undefined"||!state.authed||goalState.loading) return;
+  if(livePaused()||typeof fetch==="undefined"||!state.authed||goalState.loading) return;
   const now=Date.now();
   if(!force&&goalState.data&&now-goalState.loadedAt<30000) return;
   if(!force&&goalState.error&&now-goalState.errorAt<30000) return;
@@ -9041,6 +9055,7 @@ async function pushSyncSubscription(sub){
    Permission কখনো নিজে থেকে চাওয়া হয় না। */
 let pushResyncDoneFor="";
 async function pushResyncQuiet(){
+  if(livePaused()) return;
   try{
     if(!pushSupported()||Notification.permission!=="granted") return;
     let sub=await pushCurrentSubscription();
@@ -9149,7 +9164,7 @@ async function pushSendTest(btn){
 }
 function pushCardHtml(D){
   if(!D||D.principal_kind!=="owner") return "";
-  if(!pushState.checked&&!pushState.busy&&!pushState.loading
+  if(!livePaused()&&!pushState.checked&&!pushState.busy&&!pushState.loading
      &&Date.now()>=(pushState.retryAt||0)){
     pushState.loading=true;
     pushServerStatus().then(async()=>{
@@ -9208,7 +9223,7 @@ function pushCardHtml(D){
    file-এ (600) থাকে। মান browser-এ store/echo হয় না, chat-এ নয়। */
 const voiceKeyState={configured:null,busy:false,checked:false,loading:false,error:"",notice:""};
 async function voiceKeyStatus(){
-  if(voiceKeyState.loading) return;
+  if(livePaused()||voiceKeyState.loading) return;
   voiceKeyState.loading=true;
   try{
     const r=await fetch("/api/v1/voice-calls/key-status");
@@ -9293,7 +9308,7 @@ function voiceKeyCardHtml(D){
 const watcherState={cf:null,topicReady:null,busy:false,revealing:false,
   checked:false,loading:false,error:"",notice:"",topic:""};
 async function watcherStatus(){
-  if(watcherState.loading) return;
+  if(livePaused()||watcherState.loading) return;
   watcherState.loading=true;
   try{
     const r=await fetch("/api/v1/watcher-config/status");
@@ -9434,7 +9449,7 @@ function pageSettings(D){
    in localStorage, never re-fetched (DB holds the hash only). */
 const accessState={data:null,error:"",loading:false,rawOnce:"",busy:false};
 async function loadAccess(){
-  if(accessState.loading||!state.authed) return;
+  if(livePaused()||accessState.loading||!state.authed) return;
   accessState.loading=true;
   try{
     const r=await fetch("/api/v1/access");
@@ -9590,7 +9605,7 @@ async function runEvidenceSearch(q){
     if(parseRoute().page==="evidence") render(); }
 }
 async function loadPerformance(force){
-  if(evidenceState.perfLoading||!state.authed) return;
+  if(livePaused()||evidenceState.perfLoading||!state.authed) return;
   if(evidenceState.perf&&!force&&
      Date.now()-evidenceState.perfAt<30000) return;
   evidenceState.perfLoading=true;
@@ -9737,7 +9752,7 @@ const KPI_PERIODS=[["today","Today"],["week","This week"],
 const kpiState={period:"week",data:null,error:"",loading:false,
   at:0,attemptAt:0,tenant:"",loadedPeriod:""};
 async function loadKpi(force){
-  if(kpiState.loading||!state.authed) return;
+  if(livePaused()||kpiState.loading||!state.authed) return;
   const tenant=state.tenantView||"adiba";
   if(!force&&kpiState.data&&kpiState.tenant===tenant&&
      kpiState.loadedPeriod===kpiState.period&&
@@ -9998,7 +10013,7 @@ const nextStepsState={data:null,loading:false,error:"",loadedAt:0,
 function nextStepsStateForTest(patch){
   Object.assign(nextStepsState,patch||{}); return nextStepsState; }
 async function loadNextSteps(force){
-  if(typeof fetch==="undefined"||!state.authed||nextStepsState.loading)
+  if(livePaused()||typeof fetch==="undefined"||!state.authed||nextStepsState.loading)
     return;
   const now=Date.now();
   if(!force&&nextStepsState.data&&now-nextStepsState.loadedAt<15000)
@@ -10468,6 +10483,7 @@ let lastRenderedChatPanel=null;
    Optimistic local clear render-এর আগেই; আলাদা render নয়।
    ব্যর্থ হলে refetch সত্য ফেরত আনে। */
 function markChatRead(key){
+  if(livePaused()) return; /* OFF-এ read-state POST নয়; ON resync-এ হবে */
   /* Read-only tenant view-তে read-state write নয় (fail-closed) —
      একই thread_key Adiba tenant-এ থাকলে ভুল করে clear হতো। */
   if(isReadOnlyView()) return;
@@ -10753,7 +10769,7 @@ function brainSectionColor(section){
   return BRAIN_SECTION_COLORS[(i<0?0:i)%BRAIN_SECTION_COLORS.length];
 }
 async function loadBrain(){
-  if(brainState.loading||!state.authed) return;
+  if(livePaused()||brainState.loading||!state.authed) return;
   /* Avatar switcher: brain-ও সেই agent-এর নিজের — ?tenant= view
      server-এ owner-kind gate পেরিয়ে tenant-scope হয়। */
   const view=state.tenantView;
@@ -11024,7 +11040,7 @@ function brainAfterRender(){
 }
 function brainInitEvents(){
   setInterval(()=>{
-    if(state.authed&&!document.hidden
+    if(state.authed&&!document.hidden&&!livePaused()
        &&parseRoute().page==="brain") loadBrain();
   },20000);
   document.addEventListener("input",e=>{
@@ -11313,6 +11329,7 @@ function loadRouteChunk(key){
 /* Prefetch hook (planning: prothom slice-e shudhu hook, chalu
    porer slice-e mepe): Save-Data / reduced-motion-e noy. */
 function prefetchRouteChunk(key){
+  if(livePaused()) return; /* background prefetch OFF-এ নয় */
   try{
     if(typeof navigator!=="undefined"&&navigator.connection&&
        navigator.connection.saveData) return;
@@ -11483,6 +11500,7 @@ function pageTaskFlow(D){
   if(!impl) return routeChunkGateHtml("task-flow","Live Task Flow");
   return impl.pageTaskFlow(D); }
 function loadTaskFlow(force){
+  if(livePaused()) return;
   const impl=routeChunkImpl["task-flow"];
   if(impl) return impl.loadTaskFlow(force); }
 const taskFlowStateForTest=chunkImplFn("task-flow","taskFlowStateForTest");
@@ -11655,7 +11673,7 @@ function renderLogin(){
       const r=await fetch("/api/v1/login",{method:"POST",
         headers:{"Content-Type":"application/json"},
         body:JSON.stringify(payload)});
-      if(r.ok){ state.loginError=""; state.authed=true; await loadData(); startSSE(); }
+      if(r.ok){ state.loginError=""; state.authed=true; await loadData(); startSSE(); if(liveManualOff) render(); }
       else{
         const j=await r.json().catch(()=>({}));
         state.loginError=j.error||"Login failed";
@@ -11709,7 +11727,8 @@ function renderLogin(){
       const r=await fetch("/api/v1/agent-session",{method:"POST",
         headers:{"Authorization":"Bearer "+token}});
       if(r.ok){ state.loginError=""; state.authed=true;
-        await loadData(); startSSE(); return; }
+        await loadData(); startSSE();
+        if(liveManualOff) render(); return; }
       agentShowErr(r.status===401||r.status===403
         ? "Agent sign-in failed — check the token and retry."
         : "Agent sign-in is unavailable right now — retry shortly.");
@@ -12073,7 +12092,11 @@ function render(){
   }
   kpisMemo=null; /* একই tick-এ data patch-এর পর render-ও fresh kpis */
   const D=state.data;
-  if(!state.authed||!D){ renderLogin(); return; }
+  if(!state.authed||!D){
+    /* Persisted OFF + cache নেই: fetch নয়, stale empty state +
+       ON button (planning)। ON করলেই loadData -> দরকার হলে login। */
+    if(liveManualOff){ renderLiveOffEmpty(); return; }
+    renderLogin(); return; }
   const route=parseRoute();
   /* Home fold open-state শুধু একই route-এর live re-render জুড়ে
      থাকে; route বদলালে reset — অন্য page ঘুরে home-এ ফিরলে
@@ -13040,7 +13063,23 @@ const REFETCH_MAX_WAIT_MS=1000, REFETCH_MIN_GAP_MS=3000,
 let lastRefetchAt=0;
 const CONN_GRACE_MS=20000;
 let connGraceTimer=null, connRetryTimer=null, connBackoffMs=2000;
+function liveStaleTime(){
+  const at=lastLoadAt||(state.data&&state.data.generated_at
+    ?Date.parse(state.data.generated_at):0);
+  if(!at||!isFinite(at)) return "";
+  const d=new Date(at), pad=n=>String(n).padStart(2,"0");
+  return pad(d.getHours())+":"+pad(d.getMinutes()); }
 function connBadge(){
+  if(liveManualOff){
+    const t=liveStaleTime();
+    return {cls:"off",
+      html:"\u25cb Live OFF"+(t?" \u00b7 stale "+t:" \u00b7 stale"),
+      title:"Live updates OFF — showing last data"
+        +(t?" from "+t:"")+". Tap to turn live updates on."}; }
+  if(liveAutoPaused) return {cls:"off paused",
+    html:"\u25cb Paused",
+    title:"Live updates paused while this tab is hidden — "
+      +"they resume when you return."};
   switch(state.conn){
     case "live": return {cls:"",html:'<span class="dot"></span>Live (SSE)',
       title:"Real-time updates connected"};
@@ -13057,15 +13096,95 @@ function connBadge(){
 }
 function liveBadgeHtml(){
   const b=connBadge();
-  return `<span class="live-badge ${b.cls}" title="${b.title}" role="status">${b.html}</span>`;
+  /* Topbar live-badge slot-ই button (fixed slot, layout shift নয়):
+     tap = Live ON/OFF toggle। */
+  return `<button type="button" class="live-badge ${b.cls}"`
+    +` data-live-toggle="1" aria-pressed="${!liveManualOff}"`
+    +` title="${b.title}">${b.html}</button>`;
 }
 function updateLiveBadge(){
+  if(typeof document==="undefined") return;
   const badge=document.querySelector(".live-badge");
   if(!badge){ if(state.data) render(); return; }
   const b=connBadge();
   badge.className="live-badge "+b.cls;
   badge.title=b.title;
+  badge.setAttribute("aria-pressed",String(!liveManualOff));
   badge.innerHTML=b.html;
+}
+function renderLiveOffEmpty(){
+  document.getElementById("app").innerHTML=
+  `<div class="login-wrap"><div class="login-card">
+    <div class="mark"></div>
+    <h1>Live updates are OFF</h1>
+    <p class="muted">No cached dashboard data on this device yet,
+    and background data pulling is paused to save processor.</p>
+    <button type="button" class="btn" data-live-toggle="1"
+      aria-pressed="false">\u25cb Live OFF \u00b7 stale — tap to turn ON</button>
+  </div></div>`;
+}
+/* OFF/pause করা: SSE বন্ধ, সব timer clear, in-flight fetch abort,
+   seq invalidate (দেরিতে আসা response render হবে না), শেষ data
+   অপরিবর্তিত + stale চিহ্ন। */
+function stopLivePulling(){
+  clearTimeout(refetchTimer); refetchTimer=null; refetchFirstAt=0;
+  if(typeof prefResyncTimer!=="undefined"&&prefResyncTimer){
+    clearTimeout(prefResyncTimer); prefResyncTimer=null; }
+  loadQueued=false; loadSeq++;
+  if(liveLoadCtl){ try{ liveLoadCtl.abort(); }catch(e){}
+    liveLoadCtl=null; }
+  stopSSE();
+  if(state.data) state.dataStale=true;
+}
+function setLiveMode(on){
+  liveManualOff=!on;
+  try{ localStorage.setItem("adiba-live-mode",on?"on":"off"); }
+  catch(e){}
+  if(!on){
+    stopLivePulling();
+    if(typeof document!=="undefined"&&state.data) render();
+    else updateLiveBadge();
+    return livePaused();
+  }
+  updateLiveBadge();
+  if(!liveAutoPaused){
+    if(state.authed&&state.data){
+      startSSE(); loadData(); refreshPageLoader();
+    }else{
+      /* Cache/authed নেই: আগে data (দরকার হলে login), তারপর SSE। */
+      loadData().then(ok=>{ if(ok) startSSE(); });
+    }
+  }
+  return livePaused();
+}
+function liveOnVisibility(hidden){
+  if(hidden){
+    if(!liveAutoPaused){
+      liveAutoPaused=true; stopLivePulling(); updateLiveBadge(); }
+    return;
+  }
+  liveAutoPaused=false;
+  /* Manual OFF সবসময় সম্মান: visible হলেও resume নয়। */
+  if(liveManualOff){ updateLiveBadge(); return; }
+  if(state.authed){
+    if(state.conn!=="live") startSSE();
+    if(pendingRender){ pendingRender=false;
+      markVisibleChatRead();
+      if(typeof document!=="undefined") render(); }
+    loadData(); refreshPageLoader();
+  }
+  updateLiveBadge();
+}
+function liveOnOnline(){
+  if(livePaused()||!state.authed) return;
+  if(state.conn!=="live") startSSE();
+  densitySyncFromServer(true);
+  kanbanModeSyncFromServer(true);
+  overviewPanelSyncFromServer(true);
+  themeSync.sync(true); themeModeSync.sync(true);
+  chatPanelSync.sync(true);
+  sidePanelWidthSync.sync(true);
+  overviewPanelWidthSync.sync(true);
 }
 function setConn(next){
   if(state.conn===next){ updateLiveBadge(); return; }
@@ -13081,7 +13200,7 @@ function setConn(next){
   updateLiveBadge();
 }
 function connDropped(){
-  if(!state.authed) return;
+  if(livePaused()||!state.authed) return;
   if(state.conn==="live"||state.conn==="connecting"){
     setConn("reconnecting");
     clearTimeout(connGraceTimer);
@@ -13107,6 +13226,7 @@ function stopSSE(){
 }
 let bootRetry=0, boot401Retried=false;
 function bootReconnecting(){
+  if(livePaused()) return; /* OFF-এ boot retry fetch নয় */
   /* Reload-এ transient fail (deploy restart/network) হলে login নয় —
      boot screen-এ reconnecting দেখিয়ে auto-retry (Alex 2026-12-05)। */
   const app=document.getElementById("app");
@@ -13157,6 +13277,7 @@ function flushBackgroundRender(){
   markVisibleChatRead(); render();
 }
 async function loadData(force){
+  if(livePaused()) return false; /* force-ও নয়: OFF মানে pulling ০ */
   if(loadInFlight&&!force){ loadQueued=true; return false; }
   loadInFlight++;
   try{ return await loadDataInner(); }
@@ -13166,6 +13287,7 @@ async function loadData(force){
   }
 }
 async function loadDataInner(){
+  if(livePaused()) return false;
   /* Timing guard (indexing audit B): tenant switch/SSE refetch
      race-এ পুরনো response পরে এলে নতুন view overwrite করত —
      শুধু সবশেষ load-ই state বদলাবে, stale response বাদ। */
@@ -13178,6 +13300,7 @@ async function loadDataInner(){
        finally-তে, তাই 404/401 early-return-এও timer থাকে না। */
     const ctl=(typeof AbortController!=="undefined")
       ?new AbortController():null;
+    liveLoadCtl=ctl; /* OFF করলে stopLivePulling abort করবে */
     const kill=ctl?setTimeout(()=>ctl.abort(),12000):null;
     let r,next;
     try{
@@ -13216,6 +13339,7 @@ async function loadDataInner(){
       lastPayloadEtagTenant=state.tenantView; }catch(e){}
     next=await r.json();
     }finally{ if(kill) clearTimeout(kill); }
+    if(liveLoadCtl===ctl) liveLoadCtl=null;
     if(seq!==loadSeq) return false;
     /* Perf (2026-12-06 superfast): payload-এর আসল data একই হলে
        (watchdog / 60s polling / duplicate SSE refetch) পুরো page
@@ -13313,7 +13437,7 @@ async function loadDataInner(){
    আগে শুধু SSE পথে ছিল, SSE মরলে task-flow/goal/kpi page
    অনির্দিষ্টকাল পুরনো থাকত, dashboard polling চললেও)। */
 function refreshPageLoader(){
-  if(typeof location==="undefined") return;
+  if(livePaused()||typeof location==="undefined") return;
   const pg=parseRoute().page;
   if(pg==="projects") loadNextSteps(true);
   else if(pg==="kpi") loadKpi(true);
@@ -13338,11 +13462,13 @@ function refetchWaitMs(now,firstAt,lastAt){
   const gap=lastAt?Math.max(0,REFETCH_MIN_GAP_MS-(now-lastAt)):0;
   return Math.max(debounce,gap); }
 function scheduleRefetch(){
+  if(livePaused()) return;
   const now=Date.now();
   if(!refetchFirstAt) refetchFirstAt=now;
   const wait=refetchWaitMs(now,refetchFirstAt,lastRefetchAt);
   clearTimeout(refetchTimer);
   refetchTimer=setTimeout(()=>{ refetchFirstAt=0;
+    if(livePaused()) return;
     lastRefetchAt=Date.now(); loadData();
     refreshPageLoader(); },wait);
 }
@@ -13413,15 +13539,19 @@ function applyChgDelta(d){
   scheduleDeltaRender(); return true;
 }
 function startSSE(){
+  if(livePaused()) return;
   if(sse) sse.close();
   if(state.conn==="offline") setConn("reconnecting");
   sse=new EventSource("/api/v1/board/events?tenant="+
     encodeURIComponent(state.tenantView));
-  sse.onopen=()=>{ lastSseAt=Date.now(); setConn("live");
+  sse.onopen=()=>{ if(livePaused()) return;
+    lastSseAt=Date.now(); setConn("live");
     scheduleRefetch(); };
-  sse.addEventListener("ping",()=>{ lastSseAt=Date.now();
+  sse.addEventListener("ping",()=>{ if(livePaused()) return;
+    lastSseAt=Date.now();
     if(state.conn!=="live") setConn("live"); });
-  sse.onmessage=e=>{ lastSseAt=Date.now();
+  sse.onmessage=e=>{ if(livePaused()) return;
+    lastSseAt=Date.now();
     if(state.conn!=="live") setConn("live");
     state.lastEvent=e.data;
     /* Alex 2026-12-06 02:12 +06: Live (SSE) badge-এ slide motion
@@ -13452,29 +13582,15 @@ if(typeof window!=="undefined"){
     clearTimeout(connGraceTimer);
     if(state.authed) setConn("offline");
   });
-  window.addEventListener("online",()=>{
-    if(state.authed&&state.conn!=="live") startSSE();
-    if(state.authed){ densitySyncFromServer(true);
-      kanbanModeSyncFromServer(true);
-      overviewPanelSyncFromServer(true);
-      themeSync.sync(true); themeModeSync.sync(true);
-      chatPanelSync.sync(true);
-      sidePanelWidthSync.sync(true);
-      overviewPanelWidthSync.sync(true); }
-  });
+  window.addEventListener("online",()=>liveOnOnline());
   document.addEventListener("visibilitychange",()=>{
     /* Hidden tab-এ infinite animation pause (paint/CPU বাঁচে);
        visible ফিরলে সঙ্গে সঙ্গে resync — polling বাদ দেওয়ার
        ক্ষতিপূরণ, data কখনো পুরনো থাকে না। */
     document.documentElement.classList.toggle("doc-hidden",document.hidden);
-    if(!document.hidden&&state.authed){
-      if(state.conn!=="live") startSSE();
-      /* Hidden-এ জমা render আগে (সঙ্গে সঙ্গে সঠিক page), তারপর
-         resync fetch — unchanged হলে দ্বিতীয় render হবে না। */
-      if(pendingRender){ pendingRender=false;
-        markVisibleChatRead(); render(); }
-      loadData();
-    }
+    /* Hidden = auto-pause (SSE-ও বন্ধ, processor বাঁচে);
+       visible = auto-resume, manual OFF হলে নয়। */
+    liveOnVisibility(document.hidden);
   });
   /* Scroll jank fix (Alex 2026-12-06 23:23 homepage polish):
      আগের listener window-এ ছিল, কিন্তু desktop-এ আসল scroller
@@ -13493,6 +13609,7 @@ if(typeof window!=="undefined"){
     lastScrollAt=Date.now();
   },{passive:true,capture:true});
   window.__adibaConn=()=>state.conn; // proof/monitoring hook
+  window.__adibaLivePaused=livePaused; /* chunk sync gate */
 }
 
 /* ---------- events ---------- */
@@ -13848,6 +13965,8 @@ function init(){
       /* plain জায়গায় click-এ অন্য handler render নাও করতে পারে —
          বন্ধটা চোখে দেখাতে নিজে render schedule করো। */
       setTimeout(render,0); }
+    if(e.target.closest("[data-live-toggle]")){
+      setLiveMode(liveManualOff); return; }
     if(e.target.closest("[data-rest-toggle]")){
       const next=state.restMode?"off":"on";
       restModeApply(next); restModeSync.userSet(next);
@@ -14319,6 +14438,7 @@ function init(){
         state.chatPanel=null; state.chatThread=null;
         resetBrainForView();
         stopSSE(); startSSE(); loadData(true);
+        if(livePaused()) render(); /* OFF: cache-ই stale badgeসহ */
         if(view==="adiba") chatPanelSync.sync(true);
         if(parseRoute().page==="brain") loadBrain();
       }else render();
@@ -14857,14 +14977,15 @@ function init(){
   setInterval(()=>{ /* polling fallback: SSE live হলে redundant
        full-payload refetch নয়; hidden tab-এও নয় (visible ফিরলেই
        নিচের handler resync করে)। SSE offline হলে আগের 60s-ই। */
-    if(state.authed&&!document.hidden&&state.conn!=="live"){
+    if(state.authed&&!document.hidden&&!livePaused()
+       &&state.conn!=="live"){
       loadData(); refreshPageLoader(); }
   },60000);
   /* WATCHDOG (Alex 2026-12-06 tick audit): SSE live দেখালেও নীরব
      gap (হারানো event/notify-ছাড়া বদল) থাকলে সর্বোচ্চ ~৩০s-এ
      resync — unchanged payload-এ render skip, তাই খরচ সামান্য। */
   setInterval(()=>{
-    if(!state.authed||document.hidden) return;
+    if(!state.authed||document.hidden||livePaused()) return;
     /* Silently-dead SSE (2026-12-06 live-fix): server 15s ping
        পাঠায়; 45s কোনো ping/message না এলে stream মৃত ধরে
        restart — onerror না এলেও live badge মিথ্যা থাকবে না। */
@@ -14904,7 +15025,13 @@ function init(){
     if(cached&&state.tenantView==="adiba"){
       state.data=JSON.parse(cached); state.authed=true;
       state.dataStale=true; render(); } }catch(e){}
-  loadData().then(ok=>{ if(ok) startSSE(); });
+  if(liveManualOff){
+    /* Persisted OFF reload: cache paint (উপরে) বা stale empty
+       state — কোনো fetch/SSE নয়, ON button-ই পথ। */
+    if(!state.data) render(); else updateLiveBadge();
+  }else if(liveAutoPaused){
+    if(!state.data) render();
+  }else loadData().then(ok=>{ if(ok) startSSE(); });
 }
 /* ===== Layout minimize + drag reorder everywhere (Alex
    2026-12-06 22:56 +06) =====
@@ -15951,7 +16078,7 @@ function devSyncOverlay(){
     const n=devOpenCount();
     el.textContent=n?(n>99?"99+":String(n)):""; }); }
 async function devFetchComments(force){
-  if(!devState.on||!devIsOwner(state.data)) return;
+  if(livePaused()||!devState.on||!devIsOwner(state.data)) return;
   const now=Date.now();
   if(devState.loading) return;
   if(!force&&now-devState.lastFetch<4000) return;
@@ -16254,7 +16381,19 @@ if(typeof module!=="undefined" && module.exports){
     devBuildPayload,devComposerHtml,devPanelHtml,
     devPanelItemHtml,devState,DEV_KINDS,
     devPinInfo,devPinBadgeHtml,devOrphans,devPickupInfo,devOrphanHtml,
-    layoutRouteKey,LAYOUT_EXCLUDE_SEL});
+    layoutRouteKey,LAYOUT_EXCLUDE_SEL,
+    state,livePaused,setLiveMode,liveOnVisibility,liveOnOnline,
+    liveBadgeHtml,connBadge,loadData,startSSE,stopSSE,
+    scheduleRefetch,refreshPageLoader,loadBrain,loadProblems,
+    loadKpi,loadGoal,loadNextSteps,loadNextMoves,loadAdibaKanban,
+    loadAccess,loadPerformance,loadTaskFlow,densitySyncFromServer,
+    kanbanModeSyncFromServer,overviewPanelSyncFromServer,
+    themeSync,schedulePrefResync,bootReconnecting,connDropped,
+    markChatRead,prefetchRouteChunk,pushResyncQuiet,devFetchComments,
+    voiceKeyStatus,watcherStatus,pushCardHtml,
+    liveStateForTest:()=>({manualOff:liveManualOff,
+      autoPaused:liveAutoPaused,paused:livePaused(),
+      hasSse:!!sse,conn:state.conn,dataStale:state.dataStale})});
   /* Lazy chunk data getter: chunk load hole export-eo live data
      (Node test applyRouteChunkData diye chunk load kore). */
   const chunkGetters={};

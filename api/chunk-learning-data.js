@@ -383,6 +383,8 @@ async function learningPushOne(key,learned){
   if(pending[key]===!!learned){ delete pending[key];
     learningSavePending(pending); } }
 async function learningSyncFromServer(force){
+  if(typeof window!=="undefined"&&window.__adibaLivePaused
+     &&window.__adibaLivePaused()) return; /* Live OFF: pulling 0 */
   if(typeof document==="undefined"||typeof fetch==="undefined")
     return;
   if(learningState.syncing) return;
