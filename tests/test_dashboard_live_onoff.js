@@ -196,6 +196,26 @@ async function allBackgroundPaths(h) {
   assert(badgeOn.includes("Live ON"), "ON badge explicit label");
   assert(!badgeOn.includes("Live (SSE)"), "old ambiguous label gone");
 
+  /* ---- আসল click: ON->OFF label বদলায় (preserved topbar
+     regression 2026-12-08: region-swap পুরনো topbar ধরে রাখে,
+     badge patch না হলে label Live ON-ই থেকে যেত) ---- */
+  h.badgeEl.innerHTML = "Live ON";
+  const clickLive = () => {
+    const ev = {target: {closest: sel =>
+      sel === "[data-live-toggle]" ? {} : null}};
+    for (const f of h.docH.click || []) f(ev);
+  };
+  clickLive();
+  assert(h.badgeEl.innerHTML.includes("Live OFF"),
+    "click OFF-এ badge label বদলায়নি: " + h.badgeEl.innerHTML);
+  assert(h.net.sse[0].closed, "click OFF-এ SSE close হয়নি");
+  const fetchAtOff = h.net.fetch.length;
+  clickLive();
+  await sleep(200);
+  assert(h.net.fetch.length > fetchAtOff,
+    "click ON-এ refetch resume হয়নি");
+  assert(h.net.sse.length >= 2, "click ON-এ SSE resume হয়নি");
+
   /* ---- manual OFF: SSE বন্ধ, সব পথে network 0 ---- */
   h.D.setLiveMode(false);
   assert(h.net.sse[0].closed, "OFF-এ SSE close হয়নি");

@@ -12441,6 +12441,10 @@ function render(){
   brainAfterRender();
   officeAfterRender();
   playKanbanFlip(kanbanFlip);
+  /* Preserved topbar-এর live badge current state-এ patch
+     (region swap-এ topbar বদলায় না, bell-এর মতো badge-ও
+     আলাদা update লাগে — নইলে ON/OFF label আটকে থাকে)। */
+  if(document.querySelector(".live-badge")) updateLiveBadge();
   /* R34: render's own mutations never mark a region dirty. */
   if(regionObserver) regionObserver.takeRecords();
 }
@@ -13142,8 +13146,13 @@ function setLiveMode(on){
   catch(e){}
   if(!on){
     stopLivePulling();
-    if(typeof document!=="undefined"&&state.data) render();
-    else updateLiveBadge();
+    if(typeof document!=="undefined"&&state.data){
+      render();
+      /* Region-swap render পুরনো topbar ধরে রাখে — badge
+         আলাদা patch না করলে label Live ON-ই থেকে যায়
+         (Junait click bug 2026-12-08)। */
+      updateLiveBadge();
+    }else updateLiveBadge();
     return livePaused();
   }
   updateLiveBadge();
