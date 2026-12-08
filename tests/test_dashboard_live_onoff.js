@@ -20,8 +20,8 @@ assert(js.includes('data-live-toggle="1" aria-pressed='),
   "live badge button + aria-pressed নেই");
 assert(js.includes('localStorage.setItem("adiba-live-mode"'),
   "live mode persist নেই");
-assert(css.includes(".topbar .live-badge{flex:0 0 140px;width:140px"),
-  "fixed slot 140px বদলে গেছে (layout shift)");
+assert(css.includes(".topbar .live-badge{flex:0 0 168px;width:168px"),
+  "fixed slot 168px (explicit Live ON/OFF label) বদলে গেছে (layout shift)");
 assert(css.includes("button.live-badge{border:0;cursor:pointer"),
   "button badge CSS নেই");
 for (const gate of ["livePaused()||typeof fetch",
@@ -193,7 +193,8 @@ async function allBackgroundPaths(h) {
   h.D.state.data.chat_threads=[{thread_key:"t1",unread_count:2}];
   const badgeOn = h.D.liveBadgeHtml();
   assert(badgeOn.includes('aria-pressed="true"'), "ON aria-pressed");
-  assert(badgeOn.includes("Live (SSE)"), "ON badge label");
+  assert(badgeOn.includes("Live ON"), "ON badge explicit label");
+  assert(!badgeOn.includes("Live (SSE)"), "old ambiguous label gone");
 
   /* ---- manual OFF: SSE বন্ধ, সব পথে network 0 ---- */
   h.D.setLiveMode(false);
@@ -240,7 +241,7 @@ async function allBackgroundPaths(h) {
   for (const f of h.docH.visibilitychange || []) f();
   assert(h.net.sse[h.net.sse.length - 1].closed,
     "hidden-এ SSE close হয়নি (auto-pause)");
-  assert(h.D.liveBadgeHtml().includes("Paused"),
+  assert(h.D.liveBadgeHtml().includes("paused"),
     "auto-pause badge নেই");
   h.net.fetch.length = 0; h.net.sse.length = 0;
   await allBackgroundPaths(h);

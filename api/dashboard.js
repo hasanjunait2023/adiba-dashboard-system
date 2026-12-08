@@ -12185,6 +12185,7 @@ function render(){
             &&window.matchMedia("(max-width:760px)").matches
             ?"Search tasks, decisions, pages…"
             :"Search…  Ctrl+K"}" value="${esc(state.searchQ)}"></label>
+        ${liveBadgeHtml()}
         ${notifBellHtml(D,badges.alerts)}
         ${restToggleHtml()}
         ${devToggleHtml(D,"top")}
@@ -12195,7 +12196,6 @@ function render(){
           data-overview-toggle="1" aria-pressed="${state.overviewOpen}"
           aria-label="${state.overviewOpen?"Minimize":"Open"} live overview panel"
           title="Live overview — projects & teams">${icon("chart")}</button>
-        ${liveBadgeHtml()}
       </div>
       ${state.tenantView!=="adiba"?`<div class="tenant-banner" role="status">
         ${agentAvatarHtml(curAgent,"banner-avatar")}
@@ -13077,12 +13077,12 @@ function connBadge(){
       title:"Live updates OFF — showing last data"
         +(t?" from "+t:"")+". Tap to turn live updates on."}; }
   if(liveAutoPaused) return {cls:"off paused",
-    html:"\u25cb Paused",
+    html:"\u25cb Live OFF \u00b7 paused",
     title:"Live updates paused while this tab is hidden — "
       +"they resume when you return."};
   switch(state.conn){
-    case "live": return {cls:"",html:'<span class="dot"></span>Live (SSE)',
-      title:"Real-time updates connected"};
+    case "live": return {cls:"",html:'<span class="dot"></span>Live ON',
+      title:"Live updates ON — real-time connected. Tap to turn live updates off."};
     case "reconnecting": return {cls:"reconnecting",
       html:'<span class="dot"></span>Reconnecting…',
       title:"Connection dropped briefly — reconnecting automatically"};

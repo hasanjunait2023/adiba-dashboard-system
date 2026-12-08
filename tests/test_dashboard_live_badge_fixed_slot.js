@@ -17,15 +17,15 @@ const critCss = fs.readFileSync(path.join(__dirname, "../api/dashboard-critical.
 const blockAt = css.indexOf("Live-badge + notification digit fixed slot");
 assert(blockAt > 0, "fixed slot CSS block exists");
 const block = css.slice(blockAt);
-assert(block.includes(".topbar .live-badge{flex:0 0 140px;width:140px"),
-  "live-badge fixed 140px slot, no grow/shrink");
+assert(block.includes(".topbar .live-badge{flex:0 0 168px;width:168px"),
+  "live-badge fixed 168px slot, no grow/shrink");
 assert(block.includes("justify-content:center") &&
   block.includes("white-space:nowrap"),
   "state text centred inside slot, never wraps");
-assert(block.includes(".topbar .live-badge{flex-basis:124px;width:124px}"),
-  "mobile static slot 124px");
-assert(block.includes(".topbar .live-badge{flex-basis:104px;width:104px}"),
-  "small-phone static slot 104px");
+assert(block.includes(".topbar .live-badge{flex-basis:152px;width:152px}"),
+  "mobile static slot 152px");
+assert(block.includes(".topbar .live-badge{flex-basis:132px;width:132px}"),
+  "small-phone static slot 132px");
 
 // longest state label fits the slot (offline shortened, title keeps detail)
 assert(js.includes('html:"○ Disconnected"'),
