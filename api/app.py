@@ -3363,7 +3363,9 @@ _VERSIONED_ASSETS = ("dashboard.js", "dashboard.css",
                      "chunk-learning-data.js",
                      "chunk-mentor-discovery-data.js",
                      "chunk-task-flow.js",
-                     "loading-polish.js")
+                     "loading-polish.js", "icon-192.png",
+                     "icon-512.png", "icon-maskable-512.png",
+                     "apple-touch-icon.png")
 
 
 _version_cache = {}

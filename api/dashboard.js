@@ -820,7 +820,7 @@ const CHARACTERS=[
 ];
 function avatarSvg(name, extraCls){
   const s=String(name||"?").trim();
-  if(/^adiba$/i.test(s)) return `<span class="avatar char adiba-photo adiba-live ${esc(extraCls||"")}" title="Adiba" role="img" aria-label="Adiba"><img src="/adiba-avatar.webp?v=20261205v4" alt="" width="512" height="512"></span>`;
+  if(/^adiba$/i.test(s)) return `<span class="avatar char adiba-photo adiba-live ${esc(extraCls||"")}" title="Adiba" role="img" aria-label="Adiba"><img src="/adiba-avatar.webp" alt="" width="512" height="512"></span>`;
   let h=0; for(const c of s) h=(h*31+c.charCodeAt(0))%360;
   const skins=["#f2c29b","#eec39f","#e0aa7e","#d9a066","#c98a5a"];
   const hairs=["#2b2118","#111111","#4a3220","#6b3a8a","#8a8f98"];
@@ -4227,7 +4227,7 @@ function decisionSlideHtml(D, opts){
         data-decision-slide="expand"
         title="Pending decision — click to open"
         aria-label="${items.length} pending decision">
-      <span class="ds-avatar ds-avatar-sm adiba-live"><img src="/adiba-avatar.webp?v=20261205v4"
+      <span class="ds-avatar ds-avatar-sm adiba-live"><img src="/adiba-avatar.webp"
         alt="" width="512" height="512"><span class="ds-live"></span></span>
       <span>${items.length} decisions waiting</span></button>`;
   }
@@ -4238,7 +4238,7 @@ function decisionSlideHtml(D, opts){
   return `<aside class="decision-slide sev-${severity}${enter?" ds-enter":""}"
       role="alert" aria-label="Pending decision for Alex">
     <div class="ds-head">
-      <span class="ds-avatar adiba-live"><img src="/adiba-avatar.webp?v=20261205v4" alt=""
+      <span class="ds-avatar adiba-live"><img src="/adiba-avatar.webp" alt=""
         width="512" height="512"><span class="ds-live"></span></span>
       <p class="ds-speech">Boss, a decision is waiting.</p>
       <span class="ds-count">${idx+1}/${items.length}</span>

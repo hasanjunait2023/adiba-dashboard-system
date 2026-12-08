@@ -1308,7 +1308,7 @@ function updateCard(av,spec){
   let html="";
   if(av.role==="ceo"){
     const d=av.detail||{};
-    html=`<span class="avatar char adiba-photo adiba-live" role="img" aria-label="Adiba"><img src="/adiba-avatar.webp?v=20261205v4" alt=""></span><b>Adiba · CEO</b><span>${d.counts?d.counts.running:0} running · `+
+    html=`<span class="avatar char adiba-photo adiba-live" role="img" aria-label="Adiba"><img src="/adiba-avatar.webp" alt=""></span><b>Adiba · CEO</b><span>${d.counts?d.counts.running:0} running · `+
       `${d.pending||0} decisions for Alex</span>`;
   }else if(av.role==="owner"){
     const n=(av.detail&&av.detail.pending||[]).length;
