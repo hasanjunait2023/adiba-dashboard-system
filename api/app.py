@@ -3465,6 +3465,30 @@ def _versioned_html_entry(body):
     return value
 
 
+def _versioned_manifest(body):
+    """manifest.webmanifest-এর icon/shortcut src-এ ?v=<hash> (body, etag)।
+
+    FEBE0605: manifest plain src দিত বলে browser plain icon URL
+    fetch করত (max-age=604800, immutable নয়), অথচ
+    _VERSIONED_ASSETS-এ icon থাকায় hash-versioned URL immutable
+    পায়। HTML-এর _versioned_html-এর মতোই serve-এর সময়
+    _asset_version hash বসে; hardcoded hash নয়, icon বদলালে
+    hash নিজে বদলায়। ETag rewritten body থেকে — icon বদলালে
+    manifest revalidation-এ 304 stale নয়। Already-versioned src
+    ('"/icon-192.png?v=..."') match করে না, double version হয় না।
+    """
+    text = body.decode("utf-8")
+    for fname in _VERSIONED_ASSETS:
+        if not fname.endswith(".png"):
+            continue
+        version = _asset_version(fname)
+        if version:
+            text = text.replace('"/%s"' % fname,
+                                '"/%s?v=%s"' % (fname, version))
+    out = text.encode("utf-8")
+    return out, '"' + hashlib.sha256(out).hexdigest()[:32] + '"'
+
+
 def host_metrics():
     """নতুন VPS-এর নিজের live মাপ (app যেখানে চলে)। ব্যর্থ হলে None।"""
     out = {"hostname": os.uname().nodename}
@@ -7692,6 +7716,13 @@ class Handler(BaseHTTPRequestHandler):
             # gzip-9 + brotli-11 আবার চলত — root p50 8ms বনাম
             # asset 2.6ms। HTML/asset version বদলালেই নতুন key।
             body, gz, etag, br = _versioned_html_entry(body)
+        elif fname == "manifest.webmanifest":
+            # FEBE0605: icon/shortcut src hash-versioned — browser
+            # immutable URL fetch করবে। ctype manifest+json
+            # _COMPRESSIBLE-এ নেই বলে gz/br variant serve হয় না;
+            # stale compressed body যেন না যায় তাই None।
+            body, etag = _versioned_manifest(body)
+            gz = br = None
         cache = STATIC_CACHE_CONTROL.get(fname, "public, max-age=0, must-revalidate")
         if version and fname in _VERSIONED_ASSETS \
                 and version == _asset_version(fname):
